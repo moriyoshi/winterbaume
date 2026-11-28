@@ -7699,3 +7699,71 @@ async fn test_create_function_with_code_signing_config() {
         "the function must not have been created"
     );
 }
+
+/// `Runtime` must be a value of the API's enum, and not a runtime past its
+/// "block function create" ( or "block function update" ) date.
+#[tokio::test]
+async fn test_unknown_and_retired_runtimes_are_refused() {
+    use aws_sdk_lambda::error::ProvideErrorMetadata as _;
+    let client = make_lambda_client().await;
+    let create = |name: &'static str, runtime: Runtime| {
+        client
+            .create_function()
+            .function_name(name)
+            .runtime(runtime)
+            .handler("index.handler")
+            .role("arn:aws:iam::123456789012:role/lambda-role")
+            .code(
+                aws_sdk_lambda::types::FunctionCode::builder()
+                    .zip_file(Blob::new(vec![0u8; 10]))
+                    .build(),
+            )
+            .send()
+    };
+
+    // Node.js 0.10: creating has been blocked since 2016.
+    let err = create("old", Runtime::Nodejs).await.unwrap_err();
+    assert_eq!(err.code(), Some("InvalidParameterValueException"));
+    assert!(
+        err.message()
+            .unwrap_or_default()
+            .contains("The runtime parameter of nodejs is no longer supported"),
+        "{err:?}"
+    );
+    let err = create("odd", Runtime::from("cobol85")).await.unwrap_err();
+    assert_eq!(err.code(), Some("ValidationException"));
+    assert!(
+        err.message()
+            .unwrap_or_default()
+            .contains("Value 'cobol85' at 'runtime' failed to satisfy constraint"),
+        "{err:?}"
+    );
+    for name in ["old", "odd"] {
+        assert!(
+            client
+                .get_function()
+                .function_name(name)
+                .send()
+                .await
+                .is_err()
+        );
+    }
+
+    // Updating to a retired runtime is refused too, and changes nothing.
+    create("current", Runtime::Nodejs22x).await.unwrap();
+    let err = client
+        .update_function_configuration()
+        .function_name("current")
+        .runtime(Runtime::Python36)
+        .send()
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Some("InvalidParameterValueException"));
+    let config = client
+        .get_function_configuration()
+        .function_name("current")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(config.runtime(), Some(&Runtime::Nodejs22x));
+}

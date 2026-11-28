@@ -1,0 +1,33 @@
+[package]
+name = "winterbaume-lambda-vm-agent"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/moriyoshi/winterbaume"
+description = "Guest agent of winterbaume-lambda-vm: runs a microVM's Lambda execution environments as containers, with youki's libcontainer"
+publish = false
+
+# Built for the guest only, apart from the main workspace: a static musl
+# executable, linked with rust-lld, so it builds on any host.
+#
+#   cd crates/winterbaume-lambda-vm-agent
+#   cargo build --release --target aarch64-unknown-linux-musl   # or x86_64-unknown-linux-musl
+[workspace]
+
+[dependencies]
+# youki's container library, with cgroup v2 only: no systemd, no seccomp
+# ( which would need libseccomp ), nothing that is not Rust.
+libcontainer = { version = "0.8", default-features = false, features = ["v2"] }
+# The version libcontainer uses.
+nix = { version = "0.31", features = ["fs", "ioctl", "mount", "process", "sched", "signal", "socket"] }
+libc = "0.2"
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

@@ -1,0 +1,9 @@
+# A static musl executable, linked with rust-lld and musl's own start-up
+# files and libc, so that it builds on any host, macOS included.  The linker
+# is set through rustflags rather than `linker`, because with `--target`
+# rustflags do not reach build scripts, which keep linking with the host cc.
+[target.aarch64-unknown-linux-musl]
+rustflags = ["-C", "linker=rust-lld", "-C", "linker-flavor=ld.lld", "-C", "link-self-contained=yes", "-C", "target-feature=+crt-static"]
+
+[target.x86_64-unknown-linux-musl]
+rustflags = ["-C", "linker=rust-lld", "-C", "linker-flavor=ld.lld", "-C", "link-self-contained=yes", "-C", "target-feature=+crt-static"]
