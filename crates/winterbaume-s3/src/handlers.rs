@@ -647,9 +647,25 @@ impl S3Service {
         }
 
         // Streaming uploads ( `PutObject`, `UploadPart` ) frame their body as
-        // `aws-chunked`; S3 stores only the decoded data ( issue #84 ).
-        if let Err(e) = crate::aws_chunked::decode_request(&mut request.headers, &mut request.body)
-        {
+        // `aws-chunked`; S3 stores only the decoded data ( issue #84 ). Their
+        // checksums are trailers, verified while decoding. Other bodies carry
+        // them as `x-amz-checksum-*` headers, except where those headers are
+        // not a checksum of the body: CompleteMultipartUpload's describe the
+        // whole object, and a copy has no body.
+        let chunked = crate::aws_chunked::is_aws_chunked(&request.headers);
+        let body_checksums = !chunked
+            && matches!(method, "PUT" | "POST")
+            && !request.headers.contains_key("x-amz-copy-source")
+            && !(method == "POST" && target.key.is_some() && query.contains_key("uploadId"));
+        let checked = crate::aws_chunked::decode_request(&mut request.headers, &mut request.body)
+            .and_then(|()| {
+                if body_checksums {
+                    crate::aws_chunked::verify_header_checksums(&request.headers, &request.body)
+                } else {
+                    Ok(())
+                }
+            });
+        if let Err(e) = checked {
             let resource = match (&target.bucket, &target.key) {
                 (Some(bucket), Some(key)) => format!("/{bucket}/{key}"),
                 (Some(bucket), None) => format!("/{bucket}"),
@@ -666,6 +682,9 @@ impl S3Service {
                     algorithm,
                     resource,
                 },
+                crate::aws_chunked::ChunkedBodyError::InvalidChecksum(header) => {
+                    S3Error::InvalidChecksumValue { header, resource }
+                }
             });
         }
 
@@ -1388,40 +1407,16 @@ impl S3Service {
         let content_length = body.len() as u64;
         let etag = compute_etag(&body);
         let blob_key = encode_blob_key(bucket_name, key);
-        // Enforce conditional headers before writing the blob, so a rejected
-        // PUT does not leave an orphan blob version behind.
-        if if_match.is_some() || if_none_match.is_some() {
-            let current_etag: Option<String> = {
-                let state = state.read().await;
-                state
-                    .get_object(bucket_name, key, None)
-                    .ok()
-                    .map(|obj| obj.etag.clone())
-            };
-            if matches!(
-                check_write_preconditions(if_match, if_none_match, current_etag.as_deref()),
-                PreconditionOutcome::PreconditionFailed
-            ) {
-                return precondition_failed_response(bucket_name, key);
-            }
+        // Reject a failing conditional write before writing the blob.
+        if let Some(response) = write_precondition_failure(
+            &*state.read().await,
+            bucket_name,
+            key,
+            if_match,
+            if_none_match,
+        ) {
+            return response;
         }
-        // When versioning is off, remember the old blob_version_id so we can clean it up.
-        let old_blob_version_id: Option<String> = {
-            let state = state.read().await;
-            let versioning_on = state
-                .buckets
-                .get(bucket_name)
-                .map(|bs| bs.versioning_status.as_deref() == Some("Enabled"))
-                .unwrap_or(false);
-            if !versioning_on {
-                state
-                    .get_object(bucket_name, key, None)
-                    .ok()
-                    .map(|obj| obj.blob_version_id.clone())
-            } else {
-                None
-            }
-        };
         let blob_version_id = match blobs
             .put_versioned_from(&blob_key, &mut body.as_ref())
             .await
@@ -1435,11 +1430,21 @@ impl S3Service {
             }
         };
         let mut state = state.write().await;
+        // Checked again with the commit: another write may have committed
+        // while the blob was being written.
+        if let Some(response) =
+            write_precondition_failure(&state, bucket_name, key, if_match, if_none_match)
+        {
+            drop(state);
+            let _ = blobs.delete_version(&blob_key, &blob_version_id).await;
+            return response;
+        }
+        let old_blob_version_id = superseded_blob_version(&state, bucket_name, key);
         match state.put_object(
             bucket_name,
             key,
             blob_key.clone(),
-            blob_version_id,
+            blob_version_id.clone(),
             etag,
             content_length,
             content_type,
@@ -1469,7 +1474,11 @@ impl S3Service {
                     body: Bytes::new(),
                 }
             }
-            Err(e) => s3_error_response(&e),
+            Err(e) => {
+                drop(state);
+                let _ = blobs.delete_version(&blob_key, &blob_version_id).await;
+                s3_error_response(&e)
+            }
         }
     }
 
@@ -1948,39 +1957,17 @@ impl S3Service {
             .headers
             .get(http::header::IF_NONE_MATCH)
             .and_then(|v| v.to_str().ok());
-        if dest_if_match.is_some() || dest_if_none_match.is_some() {
-            let dest_etag: Option<String> = {
-                let state = state.read().await;
-                state
-                    .get_object(bucket_name, key, None)
-                    .ok()
-                    .map(|obj| obj.etag.clone())
-            };
-            if matches!(
-                check_write_preconditions(dest_if_match, dest_if_none_match, dest_etag.as_deref()),
-                PreconditionOutcome::PreconditionFailed
-            ) {
-                return precondition_failed_response(bucket_name, key);
-            }
+        if let Some(response) = write_precondition_failure(
+            &*state.read().await,
+            bucket_name,
+            key,
+            dest_if_match,
+            dest_if_none_match,
+        ) {
+            return response;
         }
 
         let dest_blob_key = encode_blob_key(bucket_name, key);
-        let dest_old_blob_version_id: Option<String> = {
-            let state = state.read().await;
-            let versioning_on = state
-                .buckets
-                .get(bucket_name)
-                .map(|bs| bs.versioning_status.as_deref() == Some("Enabled"))
-                .unwrap_or(false);
-            if !versioning_on {
-                state
-                    .get_object(bucket_name, key, None)
-                    .ok()
-                    .map(|obj| obj.blob_version_id.clone())
-            } else {
-                None
-            }
-        };
         let dest_blob_version_id = {
             let mut reader = match blobs
                 .get_version_reader(&source_blob_key, &source_blob_version_id)
@@ -2011,11 +1998,22 @@ impl S3Service {
             metadata
         };
         let mut state = state.write().await;
+        // Checked again with the commit, as in PutObject.
+        if let Some(response) =
+            write_precondition_failure(&state, bucket_name, key, dest_if_match, dest_if_none_match)
+        {
+            drop(state);
+            let _ = blobs
+                .delete_version(&dest_blob_key, &dest_blob_version_id)
+                .await;
+            return response;
+        }
+        let dest_old_blob_version_id = superseded_blob_version(&state, bucket_name, key);
         match state.put_object(
             bucket_name,
             key,
             dest_blob_key.clone(),
-            dest_blob_version_id,
+            dest_blob_version_id.clone(),
             source_etag,
             source_content_length,
             Some(&source_content_type),
@@ -2054,7 +2052,13 @@ impl S3Service {
                 }
                 resp
             }
-            Err(err) => s3_error_response(&err),
+            Err(err) => {
+                drop(state);
+                let _ = blobs
+                    .delete_version(&dest_blob_key, &dest_blob_version_id)
+                    .await;
+                s3_error_response(&err)
+            }
         }
     }
 
@@ -2307,20 +2311,14 @@ impl S3Service {
             .headers
             .get(http::header::IF_NONE_MATCH)
             .and_then(|v| v.to_str().ok());
-        if if_match.is_some() || if_none_match.is_some() {
-            let current_etag: Option<String> = {
-                let state = state.read().await;
-                state
-                    .get_object(bucket_name, key, None)
-                    .ok()
-                    .map(|obj| obj.etag.clone())
-            };
-            if matches!(
-                check_write_preconditions(if_match, if_none_match, current_etag.as_deref()),
-                PreconditionOutcome::PreconditionFailed
-            ) {
-                return precondition_failed_response(bucket_name, key);
-            }
+        if let Some(response) = write_precondition_failure(
+            &*state.read().await,
+            bucket_name,
+            key,
+            if_match,
+            if_none_match,
+        ) {
+            return response;
         }
 
         // Step 2: compute ETag and content-length from part metadata (no blob reads needed).
@@ -2345,22 +2343,6 @@ impl S3Service {
 
         // Step 3: assemble parts into a versioned blob under the deterministic blob_key.
         let final_blob_key = encode_blob_key(bucket_name, key);
-        let old_blob_version_id: Option<String> = {
-            let state = state.read().await;
-            let versioning_on = state
-                .buckets
-                .get(bucket_name)
-                .map(|bs| bs.versioning_status.as_deref() == Some("Enabled"))
-                .unwrap_or(false);
-            if !versioning_on {
-                state
-                    .get_object(bucket_name, key, None)
-                    .ok()
-                    .map(|obj| obj.blob_version_id.clone())
-            } else {
-                None
-            }
-        };
         let part_blob_keys: Vec<String> =
             selected_parts.iter().map(|p| p.blob_key.clone()).collect();
         // Assemble parts eagerly into a single buffer, then store as a new versioned blob.
@@ -2389,19 +2371,27 @@ impl S3Service {
                 });
             }
         };
-        // Clean up the now-assembled part blobs.
-        for part_blob_key in part_blob_keys {
-            let _ = blobs.delete(&part_blob_key).await;
-        }
-
-        // Step 4: finalize in state (write lock).
+        // Step 4: finalize in state (write lock), checking the conditional
+        // headers again with the commit, as in PutObject. The parts are kept
+        // until the upload is committed: an upload that fails here can still
+        // be completed or aborted.
         let mut state_guard = state.write().await;
+        if let Some(response) =
+            write_precondition_failure(&state_guard, bucket_name, key, if_match, if_none_match)
+        {
+            drop(state_guard);
+            let _ = blobs
+                .delete_version(&final_blob_key, &final_blob_version_id)
+                .await;
+            return response;
+        }
+        let old_blob_version_id = superseded_blob_version(&state_guard, bucket_name, key);
         match state_guard.finalize_multipart_upload(
             bucket_name,
             key,
             &input.upload_id,
             final_blob_key.clone(),
-            final_blob_version_id,
+            final_blob_version_id.clone(),
             final_etag,
             final_content_length,
         ) {
@@ -2411,6 +2401,10 @@ impl S3Service {
                 let new_bvid = meta.blob_version_id.clone();
                 let etag = object.etag.clone();
                 drop(state_guard);
+                // Clean up the now-assembled part blobs.
+                for part_blob_key in part_blob_keys {
+                    let _ = blobs.delete(&part_blob_key).await;
+                }
                 if let Ok(v) = serde_json::to_value(&meta) {
                     let _ = blobs.put_version_meta(&final_blob_key, &new_bvid, &v).await;
                 }
@@ -2437,7 +2431,13 @@ impl S3Service {
                 }
                 resp
             }
-            Err(err) => s3_error_response(&err),
+            Err(err) => {
+                drop(state_guard);
+                let _ = blobs
+                    .delete_version(&final_blob_key, &final_blob_version_id)
+                    .await;
+                s3_error_response(&err)
+            }
         }
     }
 
@@ -5394,6 +5394,7 @@ fn s3_error_response(err: &S3Error) -> MockResponse {
         S3Error::IncompleteBody { .. } => (400, "IncompleteBody"),
         S3Error::BadDigest { .. } => (400, "BadDigest"),
         S3Error::InvalidChunkedBody { .. } => (400, "InvalidRequest"),
+        S3Error::InvalidChecksumValue { .. } => (400, "InvalidRequest"),
         S3Error::MissingInventoryConfigurationId { .. } => (400, "InvalidArgument"),
         S3Error::NoSuchInventoryConfiguration { .. } => (404, "NoSuchConfiguration"),
         S3Error::NoSuchLifecycleConfiguration { .. } => (404, "NoSuchLifecycleConfiguration"),
@@ -5639,6 +5640,68 @@ fn check_write_preconditions(
         }
     }
     PreconditionOutcome::Pass
+}
+
+/// Evaluate the destination-side `If-Match` / `If-None-Match` of a write
+/// ( PutObject, CopyObject, CompleteMultipartUpload ) against the current
+/// version of the key, returning the error response when the write must not
+/// happen.
+///
+/// `If-Match` on a key without a current version ( none, or a delete marker )
+/// is `404 NoSuchKey`, not 412 ( "If there's no current object version with
+/// the same name, or if the current object version is a delete marker, the
+/// operation fails with a 404 Not Found error", conditional writes guide ). A
+/// missing bucket is left to the write itself to report.
+///
+/// Callers run this twice: once before writing the blob, to reject cheaply,
+/// and again under the state write lock that commits the object, because
+/// that is what makes conditional writes atomic: of concurrent writes, the
+/// first to commit wins and the rest get 412.
+fn write_precondition_failure(
+    state: &S3State,
+    bucket_name: &str,
+    key: &str,
+    if_match: Option<&str>,
+    if_none_match: Option<&str>,
+) -> Option<MockResponse> {
+    if if_match.is_none() && if_none_match.is_none() {
+        return None;
+    }
+    let current_etag = match state.get_object(bucket_name, key, None) {
+        Ok(object) => Some(object.etag.as_str()),
+        Err(S3Error::NoSuchKey { .. }) => None,
+        Err(_) => return None,
+    };
+    if if_match.is_some() && current_etag.is_none() {
+        return Some(s3_error_response(&S3Error::NoSuchKey {
+            resource: format!("/{bucket_name}/{key}"),
+        }));
+    }
+    match check_write_preconditions(if_match, if_none_match, current_etag) {
+        PreconditionOutcome::PreconditionFailed => {
+            Some(precondition_failed_response(bucket_name, key))
+        }
+        _ => None,
+    }
+}
+
+/// The blob version a write to `key` replaces and must delete once it has
+/// committed: the current one, when versioning is not enabled. Read under the
+/// same write lock as the commit, so that concurrent writers each delete the
+/// version they actually replaced.
+fn superseded_blob_version(state: &S3State, bucket_name: &str, key: &str) -> Option<String> {
+    let versioning_on = state
+        .buckets
+        .get(bucket_name)
+        .map(|bs| bs.versioning_status.as_deref() == Some("Enabled"))
+        .unwrap_or(false);
+    if versioning_on {
+        return None;
+    }
+    state
+        .get_object(bucket_name, key, None)
+        .ok()
+        .map(|obj| obj.blob_version_id.clone())
 }
 
 /// Conditional check for safe-method read operations (GetObject, HeadObject,

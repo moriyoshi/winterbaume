@@ -4207,8 +4207,8 @@ async fn test_put_object_if_none_match_star_rejects_existing_key() {
     assert_eq!(head.e_tag.as_deref(), Some(first_etag.as_str()));
 }
 
-/// `If-Match: <etag>` succeeds when the stored ETag matches and fails with
-/// 412 when it does not.
+/// `If-Match: <etag>` succeeds when the stored ETag matches, fails with 412
+/// when it does not, and with 404 when there is no object.
 #[tokio::test]
 async fn test_put_object_if_match_enforced() {
     let client = make_s3_client().await;
@@ -4253,7 +4253,8 @@ async fn test_put_object_if_match_enforced() {
     let svc_err = err.as_service_error().expect("ServiceError expected");
     assert_eq!(svc_err.meta().code(), Some("PreconditionFailed"));
 
-    // If-Match on a missing key → 412.
+    // If-Match on a missing key → 404 NoSuchKey, not 412 ( see
+    // `tests/conditional_write_test.rs` ).
     let err = client
         .put_object()
         .bucket("ifmatch-bucket")
@@ -4264,7 +4265,7 @@ async fn test_put_object_if_match_enforced() {
         .await
         .expect_err("If-Match on missing key must fail");
     let svc_err = err.as_service_error().expect("ServiceError expected");
-    assert_eq!(svc_err.meta().code(), Some("PreconditionFailed"));
+    assert_eq!(svc_err.meta().code(), Some("NoSuchKey"));
 }
 
 // ---------------------------------------------------------------------------
