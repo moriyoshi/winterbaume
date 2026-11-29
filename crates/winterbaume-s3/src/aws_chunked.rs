@@ -22,6 +22,9 @@
 //! are skipped. Trailing checksums are verified for the algorithms
 //! `aws-smithy-checksums` implements ( CRC32, CRC32C, CRC64NVME, SHA-1,
 //! SHA-256 ); others are passed through unchecked.
+//!
+//! [`verify_header_checksums`] does the same for checksums sent as ordinary
+//! `x-amz-checksum-<alg>` headers of an unframed body.
 
 use std::str::FromStr;
 
@@ -44,6 +47,9 @@ pub(crate) enum ChunkedBodyError {
     /// A trailing checksum does not match the decoded data. Carries the
     /// algorithm name as S3 spells it in the error message ( `CRC32` ).
     BadDigest(String),
+    /// A checksum value is not the base64 encoding of a digest of the
+    /// algorithm's size. Carries the header name ( `x-amz-checksum-sha256` ).
+    InvalidChecksum(String),
 }
 
 /// A decoded `aws-chunked` body.
@@ -200,21 +206,65 @@ pub(crate) fn decode_request(
     Ok(())
 }
 
-/// Check a trailing `x-amz-checksum-<algorithm>` value against `data`.
-/// Algorithms without an implementation here are not checked.
-fn verify_checksum(algorithm: &str, expected: &str, data: &[u8]) -> Result<(), ChunkedBodyError> {
-    // `aws-smithy-checksums` treats `md5` as an alias of CRC32; S3 has no
-    // `x-amz-checksum-md5` trailer to compare with, so only the names below
-    // are verified.
-    if !matches!(
-        algorithm,
-        "crc32" | "crc32c" | "crc64nvme" | "sha1" | "sha256"
-    ) {
-        return Ok(());
+/// Verify every `x-amz-checksum-<algorithm>` header against `body`, for a
+/// request whose body is the checksummed data ( not `aws-chunked`: its
+/// checksums are trailers, verified by [`decode_request`] ). Headers that are
+/// not a checksum of a known algorithm ( `x-amz-checksum-type`, `-mode`,
+/// `-algorithm` ) are ignored.
+pub(crate) fn verify_header_checksums(
+    headers: &HeaderMap,
+    body: &[u8],
+) -> Result<(), ChunkedBodyError> {
+    for (name, value) in headers {
+        let Some(algorithm) = name.as_str().strip_prefix(CHECKSUM_PREFIX) else {
+            continue;
+        };
+        let value = value
+            .to_str()
+            .map_err(|_| ChunkedBodyError::InvalidChecksum(name.as_str().to_string()))?;
+        verify_checksum(algorithm, value.trim(), body)?;
     }
+    Ok(())
+}
+
+/// The digest size of the algorithms verified here, in bytes. `aws-smithy-
+/// checksums` treats `md5` as an alias of CRC32, and S3 has no
+/// `x-amz-checksum-md5` to compare with, so only these names are verified.
+fn digest_len(algorithm: &str) -> Option<usize> {
+    match algorithm {
+        "crc32" | "crc32c" => Some(4),
+        "crc64nvme" => Some(8),
+        "sha1" => Some(20),
+        "sha256" => Some(32),
+        _ => None,
+    }
+}
+
+/// Whether `value` is padded standard base64 of exactly `len` bytes.
+fn is_base64_of_len(value: &str, len: usize) -> bool {
+    let padding = (3 - len % 3) % 3;
+    let bytes = value.as_bytes();
+    bytes.len() == len.div_ceil(3) * 4
+        && bytes[..bytes.len() - padding]
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || *b == b'+' || *b == b'/')
+        && bytes[bytes.len() - padding..].iter().all(|b| *b == b'=')
+}
+
+/// Check an `x-amz-checksum-<algorithm>` value ( a header or a trailer )
+/// against `data`. Algorithms without an implementation here are not checked.
+fn verify_checksum(algorithm: &str, expected: &str, data: &[u8]) -> Result<(), ChunkedBodyError> {
+    let Some(len) = digest_len(algorithm) else {
+        return Ok(());
+    };
     let Ok(alg) = aws_smithy_checksums::ChecksumAlgorithm::from_str(algorithm) else {
         return Ok(());
     };
+    if !is_base64_of_len(expected, len) {
+        return Err(ChunkedBodyError::InvalidChecksum(format!(
+            "{CHECKSUM_PREFIX}{algorithm}"
+        )));
+    }
     let mut checksum = alg.into_impl();
     checksum.update(data);
     let actual = checksum.header_value();

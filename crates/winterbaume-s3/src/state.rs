@@ -177,6 +177,9 @@ pub enum S3Error {
     #[error("Invalid aws-chunked request body: {message}")]
     InvalidChunkedBody { message: String, resource: String },
 
+    #[error("Value for {header} header is invalid.")]
+    InvalidChecksumValue { header: String, resource: String },
+
     #[error("Missing inventory configuration id.")]
     MissingInventoryConfigurationId { resource: String },
 
@@ -290,7 +293,8 @@ impl S3Error {
             | S3Error::MalformedXML { resource, .. }
             | S3Error::IncompleteBody { resource }
             | S3Error::BadDigest { resource, .. }
-            | S3Error::InvalidChunkedBody { resource, .. } => resource.as_str(),
+            | S3Error::InvalidChunkedBody { resource, .. }
+            | S3Error::InvalidChecksumValue { resource, .. } => resource.as_str(),
         }
     }
 }
