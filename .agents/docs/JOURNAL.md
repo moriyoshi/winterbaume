@@ -2887,6 +2887,16 @@ Lakekeeper vends credentials with a session policy scoped to a table or warehous
 - **Fix.** An in-memory body is still copied; otherwise the body is taken from the request and collected with `ByteStream::collect` inside the connector future, so every service sees the full upload. A read error surfaces as a `ConnectorError::io`. `aws-smithy-types` gains `rt-tokio` as a core dev-dependency only, for `ByteStream::from_path` in tests.
 - **Verification.** Connector tests ( buffered, streaming from a 200 000-byte file, empty ) and an S3 test that uploads a 300 000-byte file with `ByteStream::from_path` and reads it back; both the streaming connector test and the S3 test fail on the old code ( the S3 object had `ContentLength` 0 ). The suites of core, S3, Glacier, EBS, Lambda and MediaStore Data pass.
 - **Interaction with #84.** The S3 test asks for `RequestChecksumCalculation::WhenRequired` so that the SDK sends the file unframed; with a checksum it uses `aws-chunked`, which only the #84 decoder handles. After #86 merged, a second S3 test uploads the same file with a CRC32 and a CRC64NVME checksum; the SDK then sends it `aws-chunked` ( recorded by a wrapping service ) and the decoder restores it byte for byte, so the decoder is now exercised end to end through the SDK. Both S3 tests fail on the old client. The `mock-client-streaming-bodies` item in `TODO.md` is marked done, and the S3 dossier and `aws_chunked_test.rs` no longer say the in-process client cannot stream.
+- **#48 Lambda execution, first slice.** `LambdaService::with_code_execution(LambdaExecutionConfig)`; server `--lambda-execute` / `WB_LAMBDA_EXECUTE` / `[lambda] execute`, plus `--lambda-node`. The crate previously kept no code at all; packages are now stored content-addressed by `CodeSha256` ( real digest and size ), travel in the snapshot, and `PublishVersion` freezes runtime, handler, timeout and environment with the version. `Invoke` on a `nodejs*` ZIP function runs one `node` process per invocation: the event goes in by file, the outcome comes back through `result.json`, stdout / stderr are log output only. The state lock is not held while the child runs; the child is killed on timeout and when the request is dropped; its environment is cleared of host credentials. The server passes its own address as `AWS_ENDPOINT_URL`. Every `Invoke` response carries `x-winterbaume-lambda-execution: executed | stub`, and a stub adds `x-winterbaume-lambda-stub-reason`. The code runs unsandboxed, which is why it is opt-in.
+
+### Verification
+
+- Each issue's own reproduction was run with the AWS CLI against a built `winterbaume-server` with both options on, and gave the expected output.
+- `fmt --check` and `clippy --all-targets --all-features -- -D warnings` are clean on `winterbaume-dynamodb`, `-dynamodb-redis`, `-eventbridge`, `-iam-rule-eval`, `-lambda`, `-s3`, `-server`, `-terraform`, `-tfstate-resource-models` and `-e2e-tests`; tests pass on those plus `winterbaume-iam` and `winterbaume-dynamodbstreams`.
+- Not run: the 28 ignored `terraform_cli_test` cases and the E2E suite other than the two new S3 lifecycle cases. The Lambda execution tests need a `node` binary ( `WINTERBAUME_TEST_NODE` or `PATH` ) and skip visibly without one; they ran on Node 26 only.
+- Shared-target-dir hazard seen by three agents: a doc-test step failed with `extern location for serde does not exist` while sibling agents were building into the same per-session target directory, and passed on rerun.
+
+Follow-ups are in `TODO.md` under Service-Specific Follow-Ups ( source tag "open-issue sweep" ).
 
 ## 2026-11-28 — Release harness checks the git identity before tagging
 
@@ -2904,3 +2914,189 @@ A user reported three S3 fidelity defects: 6 of 16 concurrent `If-None-Match: *`
 - **Reproducing it needs a yielding blob store.** With the in-memory store the race shows only intermittently ( the creates test passed on the unfixed code ). On `FsVfs` the unfixed code let 9 of 16 creates and 11 of 12 swaps through. `tests/conditional_write_test.rs` runs both races on both stores.
 - **404.** `If-Match` with no current version ( or a delete marker ) is `404 NoSuchKey` ( conditional writes guide ). `test_put_object_if_match_enforced` had pinned the old 412 and was corrected.
 - **Header checksums.** `aws_chunked::verify_header_checksums` verifies CRC32, CRC32C, CRC64NVME, SHA-1 and SHA-256 headers on every `PUT` / `POST` body except CompleteMultipartUpload ( whole-object checksums ) and copies; a mismatch is `400 BadDigest`, a value that is not base64 of the digest size `400 InvalidRequest`. The SDK attaches a CRC32 to most requests by default, so the existing suite exercises the check on many operations. `Content-MD5` and storing or returning checksums remain open ( TODO `s3-content-md5-and-stored-checksums` ).
+
+## 2026-11-28 — Issue #48 / PR #57 reworked: Lambda execution in libkrun microVMs on the stock base images
+
+PR #57 ran Node.js ZIP functions in an unsandboxed host `node` process, through a home-made bootstrap. It is reworked on the same branch, rebased onto `main` as one commit with the rework on top.
+
+**Design.**
+- **`winterbaume-lambda`** defines the `LambdaExecutor` trait ( `prepare`, `invoke`, `retire` ), the stub reasons, `FunctionTarget`, `InvokeRequest` and `InvocationOutcome`, plus the shared pieces: the reserved environment, the START / END / REPORT framing and the ZIP unpacker. It refuses image functions and functions with layers itself.
+- **Code packages** moved from inline snapshot bytes to the service `BlobStore` ( `code/<hex sha256>` ), with `BlobBackedService`.
+- **The new crate `winterbaume-lambda-vm`** contains:
+  - `KrunExecutor`
+  - a per-environment Runtime API ( hyper )
+  - an OCI registry client ( reqwest, anonymous bearer flow ) and an OCI layout reader
+  - a layer unpacker with whiteouts and chroot-style path resolution
+  - the image cache and hard-link roots
+  - the VM helper, which loads libkrun with `libloading`
+  - the warm pool
+  - a fake helper for tests
+- **The server** gets a `lambda-vm` feature, a hidden `__lambda-vm-helper` first argument ( checked before the tokio runtime starts ), `--lambda-*` options and the `lambda-run-on-host-architecture` relaxation.
+
+**Spike findings** ( libkrun 1.19.8 built from source, libkrunfw 5.6.4, aarch64 Ubuntu 24.04 host with KVM ):
+- **libkrunfw version.** libkrun 1.19 loads `libkrunfw.so.5`, so libkrunfw 6.x does not fit it. Ubuntu packages neither; libkrun builds with plain `make` in a `rust:bookworm` container.
+- **TSI loopback works.** A guest `connect(127.0.0.1:P)` reaches a host listener. The Runtime API can therefore listen on host loopback, and `AWS_ENDPOINT_URL=http://127.0.0.1:<port>` works from inside the guest.
+- **Read-only root.** `krun_add_virtiofs3(KRUN_FS_ROOT_TAG, root, 0, true)` gives a read-only root: writes under `/var/task` fail with `EROFS`. The init mounts a tmpfs at `/dev/shm`, so `/tmp -> /dev/shm` is writable.
+- **No extra mounts.** The init mounts devtmpfs, proc, sysfs, cgroup2, devpts and `/dev/shm`, and nothing else; the images have no `mount` binary. `/var/task` therefore has to be part of the root, which is why each function gets a hard-link copy of the image. For `nodejs:22` that is about 14 700 entries, linked in about 0.1 s.
+- **Launch script.** `krun_fs_add_overlay_file` injects it into the root from memory, so concurrent VMs can share one root with different scripts.
+- **Exit status.** The helper process exits with the guest's exit status.
+- **Cold start.** Boot, Node.js runtime init and one invoke take about 0.9 s. Through the server and the AWS CLI a cold invoke takes about 1.1 s.
+- **`/next` Content-Type.** The Node.js native runtime client ( `rapid-client.node` ) segfaults when the `/next` response has no `Content-Type: application/json`. Docker shows the same, so it is the image's behaviour, not libkrun's.
+- **Never-settling promises.** A Node.js handler whose promise never settles on an idle event loop answers `null`, as on AWS. A timeout test needs a pending timer.
+- **Orphaned VMs.** `PR_SET_PDEATHSIG` is unsuitable for the helper, because it fires when the spawning *thread* exits. The helper instead watches `getppid()` from a thread that keeps running after `krun_start_enter`. A SIGKILLed server takes its VMs with it within about 0.5 s.
+
+**Verification.**
+- **`winterbaume-lambda` tests.** 17 handler-level execution tests run against a scripted in-process executor.
+- **`winterbaume-lambda-vm` tests.**
+  - 29 unit tests: Runtime API, OCI unpack / layout / fake registry, cache, launch script, runtime mapping.
+  - 12 end-to-end tests through `LambdaService` with the fake helper.
+  - 5 real-VM tests against images pulled from `public.ecr.aws` arm64: Node.js ESM / CommonJS / errors, a timeout, Python 3.13, and `provided.al2023` with a shell bootstrap.
+- **Server.** The server binary ran issue #48's repro through the AWS CLI, including an `sts:GetCallerIdentity` call from inside the function back to the emulator. Running an x86_64 function on the arm64 host gave the stub by default and ran with the relaxation.
+- **Gate.** clippy `-D warnings` and `fmt --check` are clean for `-lambda`, `-lambda-vm` and `-server`.
+
+**Not done.**
+- macOS arm64 is implemented but untested: helper entitlement signing, and libkrun / libkrunfw discovery under Homebrew.
+- There is no CI job with `/dev/kvm` and libkrun yet, so `vm_test.rs` skips in CI.
+- The remaining follow-ups are in `TODO.md` under `lambda-execution-follow-ups`.
+
+## 2026-11-28 — Lambda VM: libc-free guest agent, vsock transport, AWS endpoint, runtime matrix
+
+A follow-up to the libkrun rework entry above.
+
+**Transport.**
+- **No host TCP listener for functions any more.** The guest agent, new crate `crates/winterbaume-lambda-vm-agent`, listens on guest `127.0.0.1:9001` ( the Runtime API ) and `127.0.0.1:4566` ( `AWS_ENDPOINT_URL` ). It relays each connection to a vsock port; `krun_add_vsock_port` connects those ports to Unix sockets in a per-VM `0700` temporary directory.
+- **Building the agent.** It uses `no_std`, rustix 1.1.4 ( the `linux_raw` backend ) and origin 0.26 ( `origin-start` ), on stable Rust, and is about 6 KB, static, with no libc.
+  - **Version pin.** origin 0.26.2 does not build against rustix 1.1.5 or later, which made rustix's `runtime` module private. The agent therefore pins `rustix = "=1.1.4"`. It lives outside the main workspace, with its own lockfile and `.cargo/config.toml`.
+  - **Targets.** `*-unknown-none` cannot be used, because rustix needs `target_os = "linux"`. The agent targets `*-unknown-linux-gnu` and links with `rust-lld`.
+  - **Linker setting.** The linker must be set through `rustflags` ( `-C linker=rust-lld -C linker-flavor=ld.lld` ), not `linker =`. With `--target`, rustflags do not reach build scripts, which keep linking with the host's cc. With the native-arch `linker` key, rustix's build script fails to link.
+- **Start-up.** The launch script starts the agent as `ready=$(agent 9001:1000 4566:1001 &)`. The agent closes its stdout once every listener is bound, which ends the command substitution, so the agent never needs to `fork` or `exec`.
+- **TSI and guest listeners.** A guest listener on `127.0.0.1:P` is reached by guest connections even while TSI is on and a host process listens on the same port. The agent therefore works in both network modes.
+
+**Isolation.**
+- **Guest network.** Off by default: `krun_disable_implicit_vsock` + `krun_add_vsock(ctx, 0)` create the vsock device without TSI. `with_network(true)` / `--lambda-network` pass `KRUN_TSI_HIJACK_INET` instead.
+- **Verified in a VM:** the guest cannot reach `1.1.1.1:443` or the host's sshd on `127.0.0.1:22`, and the Runtime API stays reachable.
+
+**AWS endpoint.**
+- **`winterbaume_core::RequestDispatcher`.** `MockAws::dispatcher()` implements it. `MockAwsClient` now falls back to routing by the SigV4 credential scope of the `Authorization` header, as the server's router already did.
+- **`winterbaume_lambda_vm::AwsEndpoint`.** A handle connected after the mock environment or the server's router exists, because the executor is built first.
+- **Host rewriting.** The bridge rebuilds `https://<service>.<region>.amazonaws.com` from the credential scope. Before this, server mode read every function's call as `us-east-1`, because the host was `127.0.0.1`.
+- **Verified in a VM:** both the bundled JS SDK v3 ( `nodejs22.x` ) and boto3 ( `python3.13` ) call STS, S3 and DynamoDB in the test's own mock environment, and the test sees the function's writes. Neither needs a path-style setting for the IP endpoint.
+
+**Runtime matrix** ( `tests/vm_test.rs`, aarch64 host ): 24 runtimes.
+- Node.js 18–26
+- Python 3.9–3.14
+- Ruby 3.2–4.0
+- Java 8.al2, 11, 17, 21, 25
+- .NET 8 and 10
+- `provided.al2` and `provided.al2023`
+
+Java and .NET handlers are committed fixtures. `tests/fixtures/build.sh` rebuilds them in containers.
+
+The first run found three faults:
+- **Layer mtimes.** The unpacker dropped file modification times. The JVM's class data sharing archive ( `runtime.jsa` ) checks jar times, so Java 8.al2 to 21 died with "Unable to use shared archive". Java 25 happened not to check. mtimes are now kept. The cache layout carries a format version ( `cache::CACHE_FORMAT`, `<cache>/v2/` ), so images unpacked by an earlier build are not reused.
+- **.NET fixtures.**
+  - The managed .NET runtime loads `Amazon.Lambda.Core` even for a `Stream` handler, so the package must ship it.
+  - The runtime starts with the function's own `runtimeconfig.json`, so a net8.0 build exits 150 ( framework not found ) on the dotnet10 image. This is the same on AWS, so the fixtures are now per framework.
+- **Registry throttling.** Anonymous pulls from `public.ecr.aws` were throttled when three tests pulled at once, and four runtimes got the `image-unavailable` stub. The registry client now retries 429, 5xx and connection failures, with backoff that honours `Retry-After`.
+
+**Region of requests sent to a local address.** Through `winterbaume-server`, every request arrives at `127.0.0.1`. The Lambda crate read its region only from the URL host, so functions created with `--region eu-west-1` landed in `us-east-1`; their AWS calls then went to the wrong region as well.
+- **New helper.** `winterbaume_core::auth::extract_region` falls back to the SigV4 credential scope when the host is not an AWS endpoint, and Lambda uses it.
+- **Regression test.** `tests/local_endpoint_region_test.rs` in `winterbaume-lambda`.
+- **End to end.** Verified through the server: a function in `eu-west-1` wrote a DynamoDB item in `eu-west-1` through the vsock endpoint, and the CLI read it back.
+- **Still open.** About 218 service crates still call `extract_region_from_uri` alone, so the same fallback is missing across the server; tracked in `TODO.md`.
+
+**Executor in server builds.** `winterbaume-server` gets `lambda-vm` as a default feature. The dependency exists only for `cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))`, and the server's `build.rs` derives `cfg(lambda_vm)` from feature plus target. x86_64 macOS and Windows release builds therefore compile without it, unchanged.
+
+**Embedded guest agent.** The guest agent is built into the binary:
+- **How it is built.** `winterbaume-lambda-vm`'s `build.rs` builds the agent crate with a nested `cargo build`, for `<host arch>-unknown-linux-gnu`, into `OUT_DIR`, then embeds it with `include_bytes!`. `WINTERBAUME_LAMBDA_VM_AGENT` names a prebuilt agent instead.
+- **Isolating the nested build.** It must clear the outer build's `RUSTFLAGS`, `CARGO_ENCODED_RUSTFLAGS`, `CARGO_TARGET_*_RUSTFLAGS` and `CARGO_PROFILE_*`. Otherwise they replace the agent's own `.cargo/config.toml` rustflags ( static, rust-lld ). `setup-rust-toolchain` in CI sets `RUSTFLAGS=-D warnings`.
+- **When it cannot be built.** A missing guest Rust target is a build warning, so plain source builds keep working. `WINTERBAUME_LAMBDA_VM_REQUIRE_AGENT=1` turns it into an error; the release workflow and CI set it.
+- **Run time.** The executor writes the embedded copy once to `<cache>/v2/agent/` when no agent is configured or found on disk. That covers stand-alone helpers, which do not carry it.
+- **Verified.** A default-feature server binary alone, with no agent file, ran a VM function.
+
+**macOS CI.** A new job, `lambda-vm-macos`, runs the fake-helper tests on `macos-15` and cross-builds the agent for aarch64 Linux. Before this, nothing compiled the crate on macOS before a release.
+
+## 2026-11-28: Lambda VM CI on macOS and the agent's rustflags
+
+- The image cache refuses case-insensitive file systems, and the macOS runner's default volume is one: every fake-helper test that opens a cache in a `tempfile` directory got `image-cache-unusable`. The `lambda-vm-macos` job now attaches a case-sensitive APFS sparse image at `/Volumes/wbcs` and sets `TMPDIR` to it. Keep the mount point short: the per-VM Unix sockets live directly under `temp_dir()`, and macOS caps socket paths at 104 bytes.
+- `RUSTFLAGS` in the environment replaces every `rustflags` key of `.cargo/config.toml` ( it is not merged ), so the agent's `-C linker=rust-lld -C linker-flavor=ld.lld` is lost and `cc` links in the C start-up files ( `duplicate symbol: _start` with origin ). The nested build in `winterbaume-lambda-vm`'s `build.rs` already strips it; the CI step that builds the agent directly now unsets it.
+
+## 2026-11-29: Lambda VM: shared microVMs, environments as youki containers
+
+PR #57 started one microVM per execution environment. A VM now hosts several environments, of any functions, each a container that the guest agent runs with youki's `libcontainer`.
+
+**Why.** A no-op libkrun VM boots and exits in about 0.13 s and holds about 77 MB ( aarch64 host, 512 MiB guest ). A cold Node.js invocation takes about 0.9 s, mostly runtime start-up, so sharing saves little time but about 75 MB per warm environment.
+
+**Spike findings** ( libkrun 1.19.8, libkrunfw 5.6.4, guest kernel 6.12.115 ):
+- **The guest kernel supports containers.** It has every namespace ( user included ), cgroup v2 with `cpuset cpu io memory pids`, overlayfs, virtiofs and seccomp. `cgroup.kill` exists.
+- **`libcontainer` builds as a static musl binary** for both architectures with rust-lld ( `link-self-contained=yes`, `+crt-static` ). With `default-features = false, features = ["v2"]` it has no C dependency. The agent is about 3 MB.
+- **Containers start in about 10 ms.** A youki container in the VM gets its own pid 1, a read-only root, a writable `/tmp`, bind mounts, and `memory.max` / `cpu.max` as configured.
+- **Overlay over virtiofs works.** The raw base image ( no `/var/task` ) can be the read-only lower layer of an overlay with a tmpfs upper layer. `libcontainer` creates the missing mount points ( `/var/task`, `/etc/resolv.conf` ) in the upper layer, then remounts the root read-only. So the hard-link copy of each image per function is gone.
+- **A new network namespace has loopback down.** The agent brings it up ( `SIOCSIFFLAGS` ).
+- **TSI ignores network namespaces.** Under `KRUN_TSI_HIJACK_INET`:
+  - **Outbound connections** work from a container's own network namespace.
+  - **A guest `listen`** on `127.0.0.1:P` becomes a listener of the libkrun process on the host's `127.0.0.1:P`, even with an empty port map ( seen with `ss` ). Connections to that port were spread over every guest listener on it, and through the host loopback in general.
+  - **The dossier was wrong.** It said "guest-local listeners still win over host ones", and that was not so. A Runtime API listener in the guest under TSI therefore received the runtime's `GET /next` but never its `POST /response`.
+
+**Design.**
+- **Agent** ( `crates/winterbaume-lambda-vm-agent`, now std + `libcontainer` ). It is libkrun's workload and runs from an in-memory overlay file.
+  - **Start-up.** It mounts tmpfs on `/run` and `/mnt`, mounts each share tag read-only at `/mnt/<tag>`, and connects to the executor on vsock port 1002.
+  - **Per environment.** It sets up an overlay root, a network namespace pinned at `<env>/netns` with listeners on `127.0.0.1:9001` / `:4566`, an OCI `config.json` and a console pipe.
+  - **Containers.** It creates each container with `/proc/self/exe __create <id> <bundle>`. `libcontainer` uses raw `clone`, which is unsafe with threads ( a child can inherit a held allocator lock ). The agent waits on the container as `PR_SET_CHILD_SUBREAPER`.
+  - **Kill and clean-up.** Kill writes `cgroup.kill`. Clean-up runs `__delete`, unmounts and removes the directory.
+- **Protocol.** `crates/winterbaume-lambda-vm/src/guest.rs` defines JSON lines with start, kill, started, start-failed, output ( base64 ), exited and log messages. The agent compiles the file by `#[path]`, so there is no extra published crate. `build.rs` reruns when it changes.
+- **Host.** A new `vm.rs` owns the VM side.
+  - **`Vm`.** It holds the helper process, the control connection and one Runtime API socket per VM; each connection starts with `<env id>\n` and is routed to that environment's `RuntimeApi::connections()`. It also holds the AWS endpoint.
+  - **`Vms`.** It places environments by memory: a reservation is `MemorySize + 8` MiB against `vm_memory_mib - 128`. A VM is started when none has room, as large as needed for a big function. A VM empty for the warm TTL is reaped.
+  - **`Instance`.** It is the environment plus its Runtime API; its invoke logic is unchanged.
+  - **Cache.** It unpacks each package once into `run/<uuid>/code/<sha>/` and provides `vm-root/` ( mount points only ). `shares()` and `guest_path()` map host paths to `/mnt/cache/...` and `/mnt/images/...`.
+- **Host network.** With `with_network(true)` the agent listens on nothing. The executor serves each environment's Runtime API ( `RuntimeApi::bind_tcp` ) and the VM's AWS endpoint ( `EndpointServer::bind_tcp` ) on free ports of the host's loopback, which the guest reaches through TSI. Without the network, `AWS_LAMBDA_RUNTIME_API` stays `127.0.0.1:9001`, as on AWS.
+- **The AWS endpoint resolves its dispatcher per request.** A VM started before `AwsEndpoint::connect` still serves it once it is connected.
+- **Settings.** `max_vms` / `max_vms_per_function` became `max_environments` / `max_environments_per_function`; #57 is unreleased, so the old names were dropped. `vm_memory_mib` ( 4096 by default ) and `vm_vcpus` ( host CPUs, at most 8 ) were added. The server flags are `--lambda-max-environments[-per-function]`, `--lambda-vm-memory` and `--lambda-vm-vcpus`.
+- **Agent target.** The agent now targets `<arch>-unknown-linux-musl`, in `build.rs`, CI and the release workflow.
+
+**A stale embedded agent.** After the agent changed, the test binaries kept embedding the old one: `tools/sccache-wrapper` served `winterbaume-lambda-vm` from its cache, whose key does not cover a file brought in by `include_bytes!` from outside the crate's sources. `build.rs` now also emits `cargo::rustc-cfg=embedded_agent_digest="<hash>"`, which changes rustc's command line. TODO `sccache-wrapper-include-bytes-inputs`.
+
+**Verification** ( aarch64 KVM host ):
+- **Tests.**
+  - The new agent has 4 unit tests and `winterbaume-lambda-vm` has 33.
+  - 21 fake-VM tests pass. They now include one VM for several functions, placement by memory and big functions, the stopping of empty VMs, and host-network ports.
+  - 34 real-VM tests pass in 24 s with 4 threads. They include the 24-runtime matrix, isolation between functions in one VM ( private `/tmp`, own pid namespace, per-function `memory.max`, read-only root ), a timeout that kills the environment and keeps the VM, and the host-network mode.
+- **Server end to end.** A Node.js and a Python function ran through the server binary in one VM process ( 224 MB resident ). Each saw its own `memory.max`, and the VM stopped with the server.
+- **Gate.** clippy `-D warnings` and `fmt --check` are clean for `winterbaume-lambda-vm` and `winterbaume-server`, and for the agent on both musl targets and on the host target.
+- **Linking.** A debug server with all features did not link with GNU ld on this aarch64 host ( `R_AARCH64_CALL26` out of range; `.text` is about 300 MB ). It links with rust-lld. TODO `server-debug-link-aarch64`.
+
+**Divergences now documented.**
+- **Memory and CPU.** `/proc/meminfo` and the CPU count are the VM's; runtimes that read cgroups see the function's limits.
+- **`/tmp`.** It is a 512 MB tmpfs counted against memory.
+- **User.** Functions run as root with default container capabilities.
+- **Memory return.** Freed guest memory is not returned to the host while a VM runs.
+
+## 2026-11-30: Lambda VM: existing libraries instead of hand-written code
+
+Asked to use existing libraries wherever they fit ( embedding youki's `libcontainer` runs containers, but does not pull or unpack images ), PR #57's hand-written plumbing was replaced. Rust code shrank by about 600 lines ( +702 / -1308 ).
+
+- **Registry.** `oci-client` 0.18 ( anonymous bearer tokens, platform selection through a resolver, digest checks ) replaces the own distribution client; `backon` retries throttling, 5xx and broken connections, and a refused connection once. A resolver is part of a client's configuration, so there is one client per architecture. `pull_image_manifest` and `pull_blob` do not fetch a token themselves; `Client::auth` is called before each. The fake registry tests ( token flow, 429s, CDN redirect, digest mismatch ) pass unchanged in substance. `Retry-After` is no longer honoured: the client's errors do not expose headers.
+- **Layouts and configurations.** `oci-spec` 0.10 types read offline OCI layouts; image configurations are read through `oci_spec::image::Config` ( the `config` member only, so partial documents beside an unpacked `rootfs/` keep working ).
+- **Unpacking.** `ocirender` 0.3 merges the layers newest first and unpacks through the `tar` crate; a `walkdir` pass gives directories owner `rwx`, files owner `r` and drops setuid / setgid. Checked against the hand-written unpacker on all 24 cached base images, the trees are identical ( entries, sizes, link targets, modification times, hard-link groups ) apart from the modes that pass restores. Differences on input no base image has: device nodes fail the unpack instead of being skipped; a layer writing through a lower layer's directory link fails ( the newest-first merge creates a real directory first ) instead of being followed; zstd, xz and bzip2 layers now work. The cache format stays `v2`: the trees are the same.
+- **Agent.** `config.json` is an `oci_spec::runtime::Spec` ( via `libcontainer::oci_spec` ) built from the library's defaults, which are runc's. Against the old document: `/proc/asound` is masked rather than read-only, `/dev/pts` gets `gid=5`, `noNewPrivileges` is set; ambient and inheritable capabilities are cleared to keep runc's set. System calls go through `nix` 0.31 ( the version `libcontainer` uses ), the loopback ioctl through its `ioctl_*_bad!` macros; the console descriptor is `BorrowedFd::try_clone_to_owned` ( `F_DUPFD_CLOEXEC` from 3, as before ). The agent stays about 3 MB.
+- **Smaller ones.** The `base64` crate in `guest.rs`, `shlex` for the bootstrap script's quoting ( it leaves safe words unquoted ), `std::os::unix::process::parent_id` instead of `getppid`, `File::set_modified` for touching a ref.
+- **Kept.** The ZIP unpacker already parses with `zip`; what it adds is Lambda's policy ( the 250 MB cap, world-readable files, skipping links that leave the package ), which `ZipArchive::extract` cannot express. `libkrun` stays loaded with `libloading`.
+- **Cost.** New C code through `ocirender`: `zstd-sys` and `lzma-sys` ( built with `cc`, which the AWS SDK's `aws-lc-sys` already needs ). `oci-client` brings `reqwest` 0.13 next to the workspace's 0.12.
+- **Verification.** 30 unit tests, 21 fake-helper tests, 3 agent tests; 34 real-VM tests with an empty image cache, so every base image was pulled and unpacked by the new code ( 13 GB, 240 s ). Clippy and fmt clean on `winterbaume-lambda-vm`, `winterbaume-server` and the agent ( both musl targets ).
+
+## 2026-11-30: Server binary size with `lambda-vm`
+
+Measured on aarch64 Linux with the `dist` profile, default features against the same without `lambda-vm`: 257.2 MB → 270.4 MB as built, 177.7 MB → 188.1 MB stripped ( +10.4 MB, +5.8% ). By symbol sizes: the embedded guest agent 3.0 MB; a second HTTP / TLS stack from `oci-client` ( `reqwest` 0.13, `h2`, `hyper`, `rustls`, webpki ) about 1.5 MB; AWS-LC, which the server did not link before, about 1 MB; extra monomorphisations in `core` / `alloc` / `std` / `tokio` about 1.4 MB; zstd and liblzma C code, `tar`, `ocirender`, `oci-client` about 0.5 MB; `winterbaume-lambda-vm` itself 0.2 MB.
+
+- **Done.** The build script now embeds the agent zstd-compressed ( level 19: 3.11 MB → 1.15 MB; level 22 saves 240 bytes more, xz -9 would reach 0.99 MB but `xz2` is unmaintained ), and `config::embedded_agent()` decompresses it, once, when the executor writes it into its cache. `zstd` was already linked through `ocirender`. The `cfg(embedded_agent_digest)` is now of the compressed bytes.
+- **Left for later** ( TODO `lambda-vm-single-tls-backend`, `lambda-vm-reqwest-0.13` ): ring instead of AWS-LC for `oci-client`, and one `reqwest` version.
+
+## 2026-11-30: Lambda refuses unknown and retired runtimes
+
+A smoke test of PR #57 created a function with `Runtime: nodejs`; winterbaume stored it and every `Invoke` answered the `unsupported-runtime` stub, with no `LogResult`, so the run looked like missing logs. ( An earlier attempt had the default `x86_64` on the arm64 host: the `architecture-unsupported` stub, likewise silent. ) `nodejs` is a value of the API's `Runtime` enum, but it is Node.js 0.10, whose function creation AWS has blocked since 2016-09-30; it is not an alias of the newest Node.js ( checked against the runtime-support-policy page and two documentation searches ).
+
+- **Fix.** `winterbaume_lambda::runtimes::check_runtime` runs in `CreateFunction` and `UpdateFunctionConfiguration`: outside the 52-value enum is a `ValidationException`; a retired runtime past its block-create / block-update date ( the 30 enum values of AWS's deprecated-runtimes table, with their dates ) is an `InvalidParameterValueException` recommending the newest runtime of its language. The date is today's ( `Utc::now` ); there is no clock to inject.
+- **Tests.** Unit tests for the check; an SDK test for `nodejs`, `cobol85` and an update to `python3.6`. `fake_vm_test`'s `go1.x` and `cobol85` stub cases can no longer be created and were dropped ( the executor's mapping keeps its unit tests ); `execution_test` scripts `deprecated-runtime` on `ruby3.3` instead of `nodejs16.x`, which AWS blocks from 2027-07-29.
+- **Not done.** Blocking `UpdateFunctionCode` and runtime-preserving configuration updates of functions already past their block-update date; projected dates of supported runtimes. A stub still answers `LogType: Tail` with no log, which hid both mistakes; explaining the stub there was proposed and not yet done.
+- **Environment.** During this work the `aarch64-unknown-linux-musl` target disappeared from every installed toolchain ( it had built the agent earlier the same day ); builds then embed no agent, with the build script's warning.
