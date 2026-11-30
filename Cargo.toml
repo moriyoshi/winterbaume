@@ -652,7 +652,6 @@ winterbaume-cognitoidentityprovider = { version = "0.2.3", path = "crates/winter
 winterbaume-sesv2 = { version = "0.3.3", path = "crates/winterbaume-sesv2" }
 winterbaume-ses = { version = "0.3.3", path = "crates/winterbaume-ses" }
 winterbaume-ec2instanceconnect = { version = "0.2.3", path = "crates/winterbaume-ec2instanceconnect" }
-winterbaume-ec2-generated = { version = "0.2.3", path = "crates/winterbaume-ec2-generated" }
 winterbaume-ec2 = { version = "1.0.3", path = "crates/winterbaume-ec2" }
 winterbaume-account = { version = "1.0.3", path = "crates/winterbaume-account" }
 winterbaume-codecommit = { version = "0.2.3", path = "crates/winterbaume-codecommit" }
@@ -925,9 +924,7 @@ aws-sdk-dax = "1"
 aws-sdk-codedeploy = "1"
 aws-sdk-cognitoidentity = "1"
 aws-sdk-guardduty = "1"
-aws-sdk-backup = "1"
 aws-sdk-ivs = "1"
-aws-sdk-wafv2 = "1"
 aws-sdk-config = "1"
 aws-sdk-xray = "1"
 aws-sdk-securityhub = "1"
@@ -935,26 +932,18 @@ aws-sdk-inspector2 = "1"
 aws-sdk-rekognition = "1"
 aws-sdk-synthetics = "1"
 aws-sdk-shield = "1"
-aws-sdk-servicequotas = "1"
 aws-sdk-ram = "1"
 aws-sdk-macie2 = "1"
 aws-sdk-comprehend = "1"
 aws-sdk-transcribe = "1"
 aws-sdk-textract = "1"
 aws-sdk-forecast = "1"
-aws-sdk-personalize = "1"
-aws-sdk-route53resolver = "1"
 aws-sdk-acmpca = "1"
-aws-sdk-directconnect = "1"
-aws-sdk-directory = "1"
 aws-sdk-mq = "1"
 aws-sdk-transfer = "1"
 aws-sdk-databasemigration = "1"
-aws-sdk-datasync = "1"
-aws-sdk-servicediscovery = "1"
 aws-sdk-identitystore = "1"
 aws-sdk-efs = "1"
-aws-sdk-support = "1"
 aws-sdk-batch = "1"
 aws-sdk-glue = "1"
 aws-sdk-fsx = "1"
@@ -988,7 +977,6 @@ aws-sdk-connect = "1"
 aws-sdk-kinesisanalyticsv2 = "1"
 aws-sdk-appmesh = "1"
 aws-sdk-greengrass = "1"
-aws-sdk-networkmanager = "1"
 aws-sdk-pinpoint = "1"
 aws-sdk-swf = "1"
 aws-sdk-redshift = "1"
@@ -1052,8 +1040,6 @@ serde_json = "1"
 urlencoding = "2"
 
 # PartiQL
-partiql-parser = "0.14"
-partiql-ast = "0.14"
 
 # SQL engine
 # `bundled` is intentionally NOT enabled here. The wrapper crate
@@ -1302,51 +1288,90 @@ winterbaume-panorama = { workspace = true, optional = true }
 winterbaume-elasticbeanstalk = { workspace = true, optional = true }
 
 [features]
+service-accessanalyzer = ["dep:winterbaume-accessanalyzer"]
 service-account = ["dep:winterbaume-account"]
 service-acm = ["dep:winterbaume-acm"]
 service-acmpca = ["dep:winterbaume-acmpca"]
+service-aiops = ["dep:winterbaume-aiops"]
 service-amp = ["dep:winterbaume-amp"]
+service-amplify = ["dep:winterbaume-amplify"]
+service-amplifybackend = ["dep:winterbaume-amplifybackend"]
+service-amplifyuibuilder = ["dep:winterbaume-amplifyuibuilder"]
 service-apigateway = ["dep:winterbaume-apigateway"]
 service-apigatewaymanagement = ["dep:winterbaume-apigatewaymanagement"]
 service-apigatewayv2 = ["dep:winterbaume-apigatewayv2"]
 service-appconfig = ["dep:winterbaume-appconfig"]
+service-appconfigdata = ["dep:winterbaume-appconfigdata"]
+service-appfabric = ["dep:winterbaume-appfabric"]
+service-appflow = ["dep:winterbaume-appflow"]
+service-appintegrations = ["dep:winterbaume-appintegrations"]
 service-applicationautoscaling = ["dep:winterbaume-applicationautoscaling"]
+service-applicationcostprofiler = ["dep:winterbaume-applicationcostprofiler"]
+service-applicationdiscoveryservice = ["dep:winterbaume-applicationdiscoveryservice"]
+service-applicationinsights = ["dep:winterbaume-applicationinsights"]
+service-applicationsignals = ["dep:winterbaume-applicationsignals"]
 service-appmesh = ["dep:winterbaume-appmesh"]
-service-appsync = ["dep:winterbaume-appsync"]
 service-apprunner = ["dep:winterbaume-apprunner"]
-service-amplify = ["dep:winterbaume-amplify"]
+service-appsync = ["dep:winterbaume-appsync"]
+service-arczonalshift = ["dep:winterbaume-arczonalshift"]
+service-artifact = ["dep:winterbaume-artifact"]
 service-athena = ["dep:winterbaume-athena"]
 service-auditmanager = ["dep:winterbaume-auditmanager"]
+service-autoscaling = ["dep:winterbaume-autoscaling"]
+service-autoscalingplans = ["dep:winterbaume-autoscalingplans"]
 service-backup = ["dep:winterbaume-backup"]
+service-backupgateway = ["dep:winterbaume-backupgateway"]
+service-backupsearch = ["dep:winterbaume-backupsearch"]
 service-batch = ["dep:winterbaume-batch"]
+service-bcmdashboards = ["dep:winterbaume-bcmdashboards"]
+service-bcmdataexports = ["dep:winterbaume-bcmdataexports"]
+service-bcmrecommendedactions = ["dep:winterbaume-bcmrecommendedactions"]
 service-bedrock = ["dep:winterbaume-bedrock"]
 service-bedrockagent = ["dep:winterbaume-bedrockagent"]
+service-billing = ["dep:winterbaume-billing"]
+service-braket = ["dep:winterbaume-braket"]
 service-budgets = ["dep:winterbaume-budgets"]
 service-chatbot = ["dep:winterbaume-chatbot"]
+service-chimesdkmeetings = ["dep:winterbaume-chimesdkmeetings"]
+service-cloud9 = ["dep:winterbaume-cloud9"]
+service-clouddirectory = ["dep:winterbaume-clouddirectory"]
 service-cloudformation = ["dep:winterbaume-cloudformation"]
 service-cloudfront = ["dep:winterbaume-cloudfront"]
-service-clouddirectory = ["dep:winterbaume-clouddirectory"]
+service-cloudfrontkeyvaluestore = ["dep:winterbaume-cloudfrontkeyvaluestore"]
 service-cloudhsmv2 = ["dep:winterbaume-cloudhsmv2"]
+service-cloudsearchdomain = ["dep:winterbaume-cloudsearchdomain"]
 service-cloudtrail = ["dep:winterbaume-cloudtrail"]
+service-cloudtraildata = ["dep:winterbaume-cloudtraildata"]
 service-cloudwatch = ["dep:winterbaume-cloudwatch"]
-service-codebuild = ["dep:winterbaume-codebuild"]
+service-cloudwatchlogs = ["dep:winterbaume-cloudwatchlogs"]
 service-codeartifact = ["dep:winterbaume-codeartifact"]
+service-codebuild = ["dep:winterbaume-codebuild"]
 service-codecommit = ["dep:winterbaume-codecommit"]
 service-codedeploy = ["dep:winterbaume-codedeploy"]
+service-codegurureviewer = ["dep:winterbaume-codegurureviewer"]
+service-codegurusecurity = ["dep:winterbaume-codegurusecurity"]
 service-codepipeline = ["dep:winterbaume-codepipeline"]
+service-codestarnotifications = ["dep:winterbaume-codestarnotifications"]
 service-cognitoidentity = ["dep:winterbaume-cognitoidentity"]
 service-cognitoidentityprovider = ["dep:winterbaume-cognitoidentityprovider"]
+service-cognitosync = ["dep:winterbaume-cognitosync"]
 service-comprehend = ["dep:winterbaume-comprehend"]
 service-config = ["dep:winterbaume-config"]
 service-connect = ["dep:winterbaume-connect"]
 service-connectcampaigns = ["dep:winterbaume-connectcampaigns"]
+service-connectcontactlens = ["dep:winterbaume-connectcontactlens"]
+service-connectparticipant = ["dep:winterbaume-connectparticipant"]
+service-controlcatalog = ["dep:winterbaume-controlcatalog"]
+service-costandusagereport = ["dep:winterbaume-costandusagereport"]
 service-costexplorer = ["dep:winterbaume-costexplorer"]
+service-costoptimizationhub = ["dep:winterbaume-costoptimizationhub"]
 service-databrew = ["dep:winterbaume-databrew"]
 service-datapipeline = ["dep:winterbaume-datapipeline"]
 service-datasync = ["dep:winterbaume-datasync"]
 service-dax = ["dep:winterbaume-dax"]
 service-directconnect = ["dep:winterbaume-directconnect"]
 service-directory = ["dep:winterbaume-directory"]
+service-dlm = ["dep:winterbaume-dlm"]
 service-dsql = ["dep:winterbaume-dsql"]
 service-dynamodb = ["dep:winterbaume-dynamodb"]
 service-dynamodbstreams = ["dep:winterbaume-dynamodbstreams"]
@@ -1356,6 +1381,8 @@ service-ecr = ["dep:winterbaume-ecr"]
 service-ecs = ["dep:winterbaume-ecs"]
 service-efs = ["dep:winterbaume-efs"]
 service-eks = ["dep:winterbaume-eks"]
+service-elasticache = ["dep:winterbaume-elasticache"]
+service-elasticbeanstalk = ["dep:winterbaume-elasticbeanstalk"]
 service-elasticloadbalancing = ["dep:winterbaume-elasticloadbalancing"]
 service-elasticloadbalancingv2 = ["dep:winterbaume-elasticloadbalancingv2"]
 service-emr = ["dep:winterbaume-emr"]
@@ -1365,6 +1392,7 @@ service-eventbridge = ["dep:winterbaume-eventbridge"]
 service-firehose = ["dep:winterbaume-firehose"]
 service-fis = ["dep:winterbaume-fis"]
 service-forecast = ["dep:winterbaume-forecast"]
+service-freetier = ["dep:winterbaume-freetier"]
 service-fsx = ["dep:winterbaume-fsx"]
 service-glacier = ["dep:winterbaume-glacier"]
 service-glue = ["dep:winterbaume-glue"]
@@ -1376,7 +1404,6 @@ service-inspector2 = ["dep:winterbaume-inspector2"]
 service-iot = ["dep:winterbaume-iot"]
 service-iotdataplane = ["dep:winterbaume-iotdataplane"]
 service-ivs = ["dep:winterbaume-ivs"]
-service-lexmodelsv2 = ["dep:winterbaume-lexmodelsv2"]
 service-kafka = ["dep:winterbaume-kafka"]
 service-kinesis = ["dep:winterbaume-kinesis"]
 service-kinesisanalyticsv2 = ["dep:winterbaume-kinesisanalyticsv2"]
@@ -1385,9 +1412,10 @@ service-kinesisvideoarchivedmedia = ["dep:winterbaume-kinesisvideoarchivedmedia"
 service-kms = ["dep:winterbaume-kms"]
 service-lakeformation = ["dep:winterbaume-lakeformation"]
 service-lambda = ["dep:winterbaume-lambda"]
-service-cloudwatchlogs = ["dep:winterbaume-cloudwatchlogs"]
+service-lexmodelsv2 = ["dep:winterbaume-lexmodelsv2"]
 service-macie2 = ["dep:winterbaume-macie2"]
 service-managedblockchain = ["dep:winterbaume-managedblockchain"]
+service-marketplacemetering = ["dep:winterbaume-marketplacemetering"]
 service-mediaconnect = ["dep:winterbaume-mediaconnect"]
 service-medialive = ["dep:winterbaume-medialive"]
 service-mediapackage = ["dep:winterbaume-mediapackage"]
@@ -1395,7 +1423,6 @@ service-mediapackagev2 = ["dep:winterbaume-mediapackagev2"]
 service-mediastore = ["dep:winterbaume-mediastore"]
 service-mediastoredata = ["dep:winterbaume-mediastoredata"]
 service-memorydb = ["dep:winterbaume-memorydb"]
-service-marketplacemetering = ["dep:winterbaume-marketplacemetering"]
 service-mq = ["dep:winterbaume-mq"]
 service-networkfirewall = ["dep:winterbaume-networkfirewall"]
 service-networkmanager = ["dep:winterbaume-networkmanager"]
@@ -1403,12 +1430,20 @@ service-opensearch = ["dep:winterbaume-opensearch"]
 service-opensearchserverless = ["dep:winterbaume-opensearchserverless"]
 service-organizations = ["dep:winterbaume-organizations"]
 service-osis = ["dep:winterbaume-osis"]
+service-panorama = ["dep:winterbaume-panorama"]
+service-pcaconnectorscep = ["dep:winterbaume-pcaconnectorscep"]
 service-personalize = ["dep:winterbaume-personalize"]
+service-personalizeevents = ["dep:winterbaume-personalizeevents"]
+service-personalizeruntime = ["dep:winterbaume-personalizeruntime"]
+service-pi = ["dep:winterbaume-pi"]
 service-pinpoint = ["dep:winterbaume-pinpoint"]
+service-pinpointsmsvoice = ["dep:winterbaume-pinpointsmsvoice"]
 service-pipes = ["dep:winterbaume-pipes"]
 service-polly = ["dep:winterbaume-polly"]
+service-pricing = ["dep:winterbaume-pricing"]
 service-quicksight = ["dep:winterbaume-quicksight"]
 service-ram = ["dep:winterbaume-ram"]
+service-rbin = ["dep:winterbaume-rbin"]
 service-rds = ["dep:winterbaume-rds"]
 service-rdsdata = ["dep:winterbaume-rdsdata"]
 service-redshift = ["dep:winterbaume-redshift"]
@@ -1416,148 +1451,142 @@ service-redshiftdata = ["dep:winterbaume-redshiftdata"]
 service-rekognition = ["dep:winterbaume-rekognition"]
 service-resiliencehub = ["dep:winterbaume-resiliencehub"]
 service-resourcegroups = ["dep:winterbaume-resourcegroups"]
+service-resourcegroupstagging = ["dep:winterbaume-resourcegroupstagging"]
 service-route53 = ["dep:winterbaume-route53"]
 service-route53domains = ["dep:winterbaume-route53domains"]
+service-route53recoverycluster = ["dep:winterbaume-route53recoverycluster"]
 service-route53resolver = ["dep:winterbaume-route53resolver"]
 service-s3 = ["dep:winterbaume-s3"]
 service-s3files = ["dep:winterbaume-s3files"]
+service-s3outposts = ["dep:winterbaume-s3outposts"]
 service-sagemaker = ["dep:winterbaume-sagemaker"]
 service-sagemakermetrics = ["dep:winterbaume-sagemakermetrics"]
 service-sagemakerruntime = ["dep:winterbaume-sagemakerruntime"]
+service-savingsplans = ["dep:winterbaume-savingsplans"]
 service-scheduler = ["dep:winterbaume-scheduler"]
-service-simpledbv2 = ["dep:winterbaume-simpledbv2"]
 service-secretsmanager = ["dep:winterbaume-secretsmanager"]
 service-securityhub = ["dep:winterbaume-securityhub"]
 service-servicecatalog = ["dep:winterbaume-servicecatalog"]
 service-servicecatalogappregistry = ["dep:winterbaume-servicecatalogappregistry"]
 service-servicediscovery = ["dep:winterbaume-servicediscovery"]
 service-servicequotas = ["dep:winterbaume-servicequotas"]
-service-sesv2 = ["dep:winterbaume-sesv2"]
 service-ses = ["dep:winterbaume-ses"]
+service-sesv2 = ["dep:winterbaume-sesv2"]
+service-sfn = ["dep:winterbaume-sfn"]
 service-shield = ["dep:winterbaume-shield"]
 service-signer = ["dep:winterbaume-signer"]
+service-simpledbv2 = ["dep:winterbaume-simpledbv2"]
+service-simspaceweaver = ["dep:winterbaume-simspaceweaver"]
+service-snowdevicemanagement = ["dep:winterbaume-snowdevicemanagement"]
 service-sns = ["dep:winterbaume-sns"]
 service-sqs = ["dep:winterbaume-sqs"]
 service-ssm = ["dep:winterbaume-ssm"]
+service-ssmquicksetup = ["dep:winterbaume-ssmquicksetup"]
 service-sso = ["dep:winterbaume-sso"]
 service-ssoadmin = ["dep:winterbaume-ssoadmin"]
-service-sfn = ["dep:winterbaume-sfn"]
 service-sts = ["dep:winterbaume-sts"]
 service-support = ["dep:winterbaume-support"]
+service-supportapp = ["dep:winterbaume-supportapp"]
 service-swf = ["dep:winterbaume-swf"]
 service-synthetics = ["dep:winterbaume-synthetics"]
-service-resourcegroupstagging = ["dep:winterbaume-resourcegroupstagging"]
+service-taxsettings = ["dep:winterbaume-taxsettings"]
 service-textract = ["dep:winterbaume-textract"]
 service-timestreaminfluxdb = ["dep:winterbaume-timestreaminfluxdb"]
 service-timestreamquery = ["dep:winterbaume-timestreamquery"]
 service-timestreamwrite = ["dep:winterbaume-timestreamwrite"]
 service-transcribe = ["dep:winterbaume-transcribe"]
 service-transfer = ["dep:winterbaume-transfer"]
+service-trustedadvisor = ["dep:winterbaume-trustedadvisor"]
 service-vpclattice = ["dep:winterbaume-vpclattice"]
 service-wafv2 = ["dep:winterbaume-wafv2"]
 service-workspaces = ["dep:winterbaume-workspaces"]
 service-workspacesweb = ["dep:winterbaume-workspacesweb"]
 service-xray = ["dep:winterbaume-xray"]
-service-panorama = ["dep:winterbaume-panorama"]
-service-elasticbeanstalk = ["dep:winterbaume-elasticbeanstalk"]
-service-aiops = ["dep:winterbaume-aiops"]
-service-amplifybackend = ["dep:winterbaume-amplifybackend"]
-service-amplifyuibuilder = ["dep:winterbaume-amplifyuibuilder"]
-service-appconfigdata = ["dep:winterbaume-appconfigdata"]
-service-appfabric = ["dep:winterbaume-appfabric"]
-service-appflow = ["dep:winterbaume-appflow"]
-service-appintegrations = ["dep:winterbaume-appintegrations"]
-service-applicationcostprofiler = ["dep:winterbaume-applicationcostprofiler"]
-service-applicationdiscoveryservice = ["dep:winterbaume-applicationdiscoveryservice"]
-service-applicationinsights = ["dep:winterbaume-applicationinsights"]
-service-applicationsignals = ["dep:winterbaume-applicationsignals"]
-service-arczonalshift = ["dep:winterbaume-arczonalshift"]
-service-artifact = ["dep:winterbaume-artifact"]
-service-autoscalingplans = ["dep:winterbaume-autoscalingplans"]
-service-backupgateway = ["dep:winterbaume-backupgateway"]
-service-backupsearch = ["dep:winterbaume-backupsearch"]
-service-bcmdashboards = ["dep:winterbaume-bcmdashboards"]
-service-bcmdataexports = ["dep:winterbaume-bcmdataexports"]
-service-bcmrecommendedactions = ["dep:winterbaume-bcmrecommendedactions"]
-service-dlm = ["dep:winterbaume-dlm"]
-service-rbin = ["dep:winterbaume-rbin"]
-service-savingsplans = ["dep:winterbaume-savingsplans"]
-service-personalizeevents = ["dep:winterbaume-personalizeevents"]
-service-personalizeruntime = ["dep:winterbaume-personalizeruntime"]
-service-pinpointsmsvoice = ["dep:winterbaume-pinpointsmsvoice"]
-service-pi = ["dep:winterbaume-pi"]
-service-trustedadvisor = ["dep:winterbaume-trustedadvisor"]
-service-supportapp = ["dep:winterbaume-supportapp"]
-service-pricing = ["dep:winterbaume-pricing"]
-service-freetier = ["dep:winterbaume-freetier"]
-service-cloud9 = ["dep:winterbaume-cloud9"]
-service-s3outposts = ["dep:winterbaume-s3outposts"]
-service-route53recoverycluster = ["dep:winterbaume-route53recoverycluster"]
-service-snowdevicemanagement = ["dep:winterbaume-snowdevicemanagement"]
-service-simspaceweaver = ["dep:winterbaume-simspaceweaver"]
-service-taxsettings = ["dep:winterbaume-taxsettings"]
-service-ssmquicksetup = ["dep:winterbaume-ssmquicksetup"]
-service-pcaconnectorscep = ["dep:winterbaume-pcaconnectorscep"]
-service-cloudfrontkeyvaluestore = ["dep:winterbaume-cloudfrontkeyvaluestore"]
-service-cloudtraildata = ["dep:winterbaume-cloudtraildata"]
-service-cloudsearchdomain = ["dep:winterbaume-cloudsearchdomain"]
-service-connectparticipant = ["dep:winterbaume-connectparticipant"]
-service-controlcatalog = ["dep:winterbaume-controlcatalog"]
-service-costandusagereport = ["dep:winterbaume-costandusagereport"]
-service-braket = ["dep:winterbaume-braket"]
-service-chimesdkmeetings = ["dep:winterbaume-chimesdkmeetings"]
-service-cognitosync = ["dep:winterbaume-cognitosync"]
-service-codestarnotifications = ["dep:winterbaume-codestarnotifications"]
-service-codegurusecurity = ["dep:winterbaume-codegurusecurity"]
-service-codegurureviewer = ["dep:winterbaume-codegurureviewer"]
-service-connectcontactlens = ["dep:winterbaume-connectcontactlens"]
-service-costoptimizationhub = ["dep:winterbaume-costoptimizationhub"]
-service-billing = ["dep:winterbaume-billing"]
 full = [
+    "service-accessanalyzer",
     "service-account",
     "service-acm",
     "service-acmpca",
+    "service-aiops",
     "service-amp",
+    "service-amplify",
+    "service-amplifybackend",
+    "service-amplifyuibuilder",
     "service-apigateway",
     "service-apigatewaymanagement",
     "service-apigatewayv2",
     "service-appconfig",
+    "service-appconfigdata",
+    "service-appfabric",
+    "service-appflow",
+    "service-appintegrations",
     "service-applicationautoscaling",
+    "service-applicationcostprofiler",
+    "service-applicationdiscoveryservice",
+    "service-applicationinsights",
+    "service-applicationsignals",
     "service-appmesh",
-    "service-appsync",
     "service-apprunner",
+    "service-appsync",
+    "service-arczonalshift",
+    "service-artifact",
     "service-athena",
     "service-auditmanager",
+    "service-autoscaling",
+    "service-autoscalingplans",
     "service-backup",
+    "service-backupgateway",
+    "service-backupsearch",
     "service-batch",
+    "service-bcmdashboards",
+    "service-bcmdataexports",
+    "service-bcmrecommendedactions",
     "service-bedrock",
     "service-bedrockagent",
+    "service-billing",
+    "service-braket",
     "service-budgets",
     "service-chatbot",
+    "service-chimesdkmeetings",
+    "service-cloud9",
+    "service-clouddirectory",
     "service-cloudformation",
     "service-cloudfront",
-    "service-clouddirectory",
+    "service-cloudfrontkeyvaluestore",
     "service-cloudhsmv2",
+    "service-cloudsearchdomain",
     "service-cloudtrail",
+    "service-cloudtraildata",
     "service-cloudwatch",
-    "service-codebuild",
+    "service-cloudwatchlogs",
     "service-codeartifact",
+    "service-codebuild",
     "service-codecommit",
     "service-codedeploy",
+    "service-codegurureviewer",
+    "service-codegurusecurity",
     "service-codepipeline",
+    "service-codestarnotifications",
     "service-cognitoidentity",
     "service-cognitoidentityprovider",
+    "service-cognitosync",
     "service-comprehend",
     "service-config",
     "service-connect",
     "service-connectcampaigns",
+    "service-connectcontactlens",
+    "service-connectparticipant",
+    "service-controlcatalog",
+    "service-costandusagereport",
     "service-costexplorer",
+    "service-costoptimizationhub",
     "service-databrew",
     "service-datapipeline",
     "service-datasync",
     "service-dax",
     "service-directconnect",
     "service-directory",
+    "service-dlm",
     "service-dsql",
     "service-dynamodb",
     "service-dynamodbstreams",
@@ -1567,14 +1596,18 @@ full = [
     "service-ecs",
     "service-efs",
     "service-eks",
+    "service-elasticache",
+    "service-elasticbeanstalk",
     "service-elasticloadbalancing",
     "service-elasticloadbalancingv2",
+    "service-emr",
     "service-emrcontainers",
     "service-emrserverless",
     "service-eventbridge",
     "service-firehose",
     "service-fis",
     "service-forecast",
+    "service-freetier",
     "service-fsx",
     "service-glacier",
     "service-glue",
@@ -1594,9 +1627,10 @@ full = [
     "service-kms",
     "service-lakeformation",
     "service-lambda",
-    "service-cloudwatchlogs",
+    "service-lexmodelsv2",
     "service-macie2",
     "service-managedblockchain",
+    "service-marketplacemetering",
     "service-mediaconnect",
     "service-medialive",
     "service-mediapackage",
@@ -1604,77 +1638,85 @@ full = [
     "service-mediastore",
     "service-mediastoredata",
     "service-memorydb",
-    "service-marketplacemetering",
     "service-mq",
     "service-networkfirewall",
     "service-networkmanager",
     "service-opensearch",
+    "service-opensearchserverless",
     "service-organizations",
     "service-osis",
+    "service-panorama",
+    "service-pcaconnectorscep",
     "service-personalize",
+    "service-personalizeevents",
+    "service-personalizeruntime",
+    "service-pi",
     "service-pinpoint",
+    "service-pinpointsmsvoice",
     "service-pipes",
     "service-polly",
+    "service-pricing",
     "service-quicksight",
     "service-ram",
+    "service-rbin",
     "service-rds",
     "service-rdsdata",
+    "service-redshift",
     "service-redshiftdata",
     "service-rekognition",
     "service-resiliencehub",
     "service-resourcegroups",
+    "service-resourcegroupstagging",
     "service-route53",
     "service-route53domains",
+    "service-route53recoverycluster",
     "service-route53resolver",
     "service-s3",
     "service-s3files",
+    "service-s3outposts",
     "service-sagemaker",
     "service-sagemakermetrics",
     "service-sagemakerruntime",
+    "service-savingsplans",
     "service-scheduler",
-    "service-simpledbv2",
     "service-secretsmanager",
     "service-securityhub",
     "service-servicecatalog",
     "service-servicecatalogappregistry",
     "service-servicediscovery",
     "service-servicequotas",
-    "service-sesv2",
     "service-ses",
+    "service-sesv2",
+    "service-sfn",
     "service-shield",
     "service-signer",
+    "service-simpledbv2",
+    "service-simspaceweaver",
+    "service-snowdevicemanagement",
     "service-sns",
     "service-sqs",
     "service-ssm",
+    "service-ssmquicksetup",
     "service-sso",
     "service-ssoadmin",
-    "service-sfn",
     "service-sts",
     "service-support",
+    "service-supportapp",
     "service-swf",
     "service-synthetics",
-    "service-resourcegroupstagging",
+    "service-taxsettings",
     "service-textract",
     "service-timestreaminfluxdb",
     "service-timestreamquery",
     "service-timestreamwrite",
     "service-transcribe",
     "service-transfer",
+    "service-trustedadvisor",
     "service-vpclattice",
     "service-wafv2",
     "service-workspaces",
     "service-workspacesweb",
     "service-xray",
-    "service-panorama",
-    "service-elasticbeanstalk",
-    "service-aiops",
-    "service-amplifybackend",
-    "service-appconfigdata",
-    "service-appfabric",
-    "service-appflow",
-    "service-applicationcostprofiler",
-    "service-artifact",
-    "service-autoscalingplans",
 ]
 
 # The profile that 'dist' will build with
