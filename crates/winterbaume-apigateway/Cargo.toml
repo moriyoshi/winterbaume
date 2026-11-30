@@ -8,6 +8,9 @@ keywords = ["aws", "mock", "testing", "apigateway"]
 readme = "README.md"
 description = "API Gateway service implementation for winterbaume"
 
+[lints]
+workspace = true
+
 [dependencies]
 winterbaume-core = { workspace = true }
 tokio = { workspace = true }

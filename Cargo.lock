@@ -8873,7 +8873,6 @@ dependencies = [
  "chrono",
  "clap",
  "httpdate",
- "regex",
  "serde",
  "serde_json",
  "thiserror 2.0.18",
@@ -9717,7 +9716,6 @@ dependencies = [
  "clap",
  "heck",
  "serde",
- "serde_json",
  "toml",
 ]
 
@@ -11047,7 +11045,6 @@ dependencies = [
  "bytes",
  "chrono",
  "http 1.4.0",
- "rand 0.9.4",
  "rcgen",
  "serde",
  "serde_json",
@@ -11792,7 +11789,6 @@ dependencies = [
 name = "winterbaume-bedrock-flow-parser"
 version = "0.2.0"
 dependencies = [
- "serde",
  "serde_json",
  "thiserror 2.0.18",
 ]
@@ -13416,7 +13412,6 @@ dependencies = [
  "bytes",
  "chrono",
  "http 1.4.0",
- "md-5 0.10.6",
  "rand 0.9.4",
  "regex",
  "serde",
@@ -13523,7 +13518,6 @@ version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
- "thiserror 2.0.18",
 ]
 
 [[package]]
@@ -15562,7 +15556,6 @@ dependencies = [
 name = "winterbaume-sfn-asl-eval"
 version = "0.2.0"
 dependencies = [
- "serde",
  "serde_json",
  "thiserror 2.0.18",
 ]
@@ -16355,7 +16348,6 @@ dependencies = [
 name = "winterbaume-wafv2-webacl-rule-parser"
 version = "0.2.0"
 dependencies = [
- "serde",
  "serde_json",
  "thiserror 2.0.18",
 ]

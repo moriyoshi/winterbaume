@@ -5,6 +5,9 @@ edition = "2024"
 publish = false
 description = "Wrapper around sccache that automatically sets SCCACHE_BASEDIRS for worktree builds and provides cross-worktree Rust compilation caching"
 
+[lints]
+workspace = true
+
 [dependencies]
 sha2 = { workspace = true }
 fslock = "0.2"

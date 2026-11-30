@@ -9,7 +9,6 @@ readme = "README.md"
 description = "WAFv2 WebACL rule JSON parser — converts serde_json::Value rules into a typed Statement AST"
 
 [dependencies]
-serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 

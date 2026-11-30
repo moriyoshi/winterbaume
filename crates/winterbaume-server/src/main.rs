@@ -1274,6 +1274,8 @@ async fn register_all_services(
         Arc::new(winterbaume_aiops::AIOpsService::new()) as Arc<dyn winterbaume_core::MockService>,
         Arc::new(winterbaume_amplifybackend::AmplifyBackendService::new())
             as Arc<dyn winterbaume_core::MockService>,
+        Arc::new(winterbaume_amplifyuibuilder::AmplifyUiBuilderService::new())
+            as Arc<dyn winterbaume_core::MockService>,
         Arc::new(winterbaume_appconfigdata::AppConfigDataService::new())
             as Arc<dyn winterbaume_core::MockService>,
         Arc::clone(&appfabric) as Arc<dyn winterbaume_core::MockService>,

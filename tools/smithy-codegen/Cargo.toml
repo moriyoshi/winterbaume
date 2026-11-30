@@ -5,6 +5,9 @@ edition = "2024"
 publish = false
 description = "Generates winterbaume handler scaffolding from Smithy 2.0 JSON API models"
 
+[lints]
+workspace = true
+
 [[bin]]
 name = "smithy-codegen"
 path = "src/main.rs"

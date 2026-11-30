@@ -8,6 +8,9 @@ keywords = ["aws", "mock", "testing", "s3control"]
 readme = "README.md"
 description = "S3 Control service implementation for winterbaume"
 
+[lints]
+workspace = true
+
 [dependencies]
 winterbaume-core = { workspace = true }
 winterbaume-s3 = { workspace = true }
