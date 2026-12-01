@@ -541,8 +541,14 @@ impl PolicyGuard {
 
     /// Whether an applicable `Deny` statement covers `permission`.
     pub(crate) fn denies(&self, permission: &Permission, base: &SimulationContext) -> bool {
+        self.decide(permission, base) == EvalDecision::ExplicitDenied
+    }
+
+    /// What the policy says about `permission` for a caller who matches
+    /// only `Principal: "*"` statements: an anonymous one.
+    pub(crate) fn decide(&self, permission: &Permission, base: &SimulationContext) -> EvalDecision {
         if self.policies.is_empty() {
-            return false;
+            return EvalDecision::ImplicitDenied;
         }
         let mut context = base.clone();
         for (key, value) in &permission.context {
@@ -558,8 +564,62 @@ impl PolicyGuard {
             &self.options,
         )
         .decision
-            == EvalDecision::ExplicitDenied
     }
+}
+
+/// The `AllUsers` group of S3 ACLs: everyone, including anonymous callers.
+const ALL_USERS: &str = "http://acs.amazonaws.com/groups/global/AllUsers";
+
+/// Whether a bucket is public for an anonymous request's `permission`: see
+/// [`crate::S3Service::with_anonymous_access_control`].
+pub(crate) fn public_allows(
+    state: &crate::state::S3State,
+    permission: &Permission,
+    context: &SimulationContext,
+) -> bool {
+    let Some(bucket) = state.buckets.get(&permission.bucket) else {
+        return false;
+    };
+    let block = bucket.public_access_block.as_ref();
+    match PolicyGuard::new(&permission.bucket, bucket.policy.as_deref()).decide(permission, context)
+    {
+        EvalDecision::ExplicitDenied => return false,
+        EvalDecision::Allowed if !block.is_some_and(|b| b.restrict_public_buckets) => {
+            return true;
+        }
+        _ => {}
+    }
+    let acls_enabled = bucket.ownership_controls.as_deref() != Some("BucketOwnerEnforced")
+        && !block.is_some_and(|b| b.ignore_public_acls);
+    acls_enabled
+        && match (permission.action, &permission.key) {
+            ("s3:GetObject" | "s3:GetObjectVersion", Some(key)) => bucket
+                .objects
+                .get(key)
+                .and_then(|object| object.acl.as_deref())
+                .is_some_and(|acl| matches!(acl, "public-read" | "public-read-write")),
+            ("s3:ListBucket" | "s3:ListBucketVersions", None) => {
+                acl_grants_all_users(bucket.acl.as_deref(), "READ")
+            }
+            ("s3:PutObject" | "s3:DeleteObject", Some(_)) => {
+                acl_grants_all_users(bucket.acl.as_deref(), "WRITE")
+            }
+            _ => false,
+        }
+}
+
+/// Whether a stored ACL document grants `AllUsers` `permission` ( or
+/// `FULL_CONTROL` ).
+fn acl_grants_all_users(acl_xml: Option<&str>, permission: &str) -> bool {
+    let Some(acl) = acl_xml else {
+        return false;
+    };
+    acl.split("<Grant>").skip(1).any(|grant| {
+        let grant = grant.split("</Grant>").next().unwrap_or(grant);
+        grant.contains(ALL_USERS)
+            && (grant.contains(&format!("<Permission>{permission}</Permission>"))
+                || grant.contains("<Permission>FULL_CONTROL</Permission>"))
+    })
 }
 
 #[cfg(test)]

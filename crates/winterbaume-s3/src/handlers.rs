@@ -36,6 +36,8 @@ pub struct S3Service {
     pub(crate) bucket_policy_enforcement: bool,
     /// See [`S3Service::with_session_policy_enforcement`].
     pub(crate) session_policies: Option<Arc<dyn crate::SessionPolicyLookup>>,
+    /// See [`S3Service::with_anonymous_access_control`].
+    pub(crate) anonymous_access_control: bool,
 }
 
 impl S3Service {
@@ -46,6 +48,7 @@ impl S3Service {
             blobs: Arc::new(BlobStoreMap::mem("s3")),
             bucket_policy_enforcement: false,
             session_policies: None,
+            anonymous_access_control: false,
         }
     }
 
@@ -135,6 +138,40 @@ impl S3Service {
         self.bucket_policy_enforcement
     }
 
+    /// Treat requests without any AWS signature as anonymous, as S3 does
+    /// ( default: off; `winterbaume-server` switches it on ).
+    ///
+    /// An anonymous request is allowed only where the bucket is public for
+    /// it, and otherwise answered `403 AccessDenied`:
+    ///
+    /// * the bucket policy has an `Allow` with `Principal: "*"` for every
+    ///   permission the request needs ( those of bucket policy enforcement ),
+    ///   no applicable `Deny`, and the bucket's public access block does not
+    ///   set `RestrictPublicBuckets`; or
+    /// * ACLs are enabled ( object ownership is not `BucketOwnerEnforced` ),
+    ///   the public access block does not set `IgnorePublicAcls`, and the ACL
+    ///   grants `AllUsers` the permission: an object ACL of `public-read` or
+    ///   `public-read-write` for reading the object, the bucket ACL for
+    ///   listing ( `READ` ) or writing objects ( `WRITE` ).
+    ///
+    /// Requests without a bucket ( `ListBuckets` ) and operations outside
+    /// that permission mapping are denied; a `GET` or `HEAD` of a bucket that
+    /// does not exist is `404 NoSuchBucket`, as on AWS.  The account-level
+    /// public access block is not consulted.
+    ///
+    /// Off, unsigned requests are handled like signed ones: in-process
+    /// callers and tests build requests without signing them.
+    pub fn with_anonymous_access_control(mut self, enabled: bool) -> Self {
+        self.anonymous_access_control = enabled;
+        self
+    }
+
+    /// Whether unsigned requests are anonymous. See
+    /// [`S3Service::with_anonymous_access_control`].
+    pub fn anonymous_access_control(&self) -> bool {
+        self.anonymous_access_control
+    }
+
     /// Enforce STS session policies ( default: off ).
     ///
     /// Temporary credentials issued with a session policy ( the `Policy`
@@ -203,6 +240,7 @@ impl S3Service {
             blobs: Arc::new(BlobStoreMap::new(vfs, "s3")),
             bucket_policy_enforcement: false,
             session_policies: None,
+            anonymous_access_control: false,
         }
     }
 
@@ -239,6 +277,7 @@ impl S3Service {
             blobs: Arc::new(blobs),
             bucket_policy_enforcement: false,
             session_policies: None,
+            anonymous_access_control: false,
         })
     }
 
@@ -586,12 +625,13 @@ impl S3Service {
             }
         };
 
-        // If region is the default, try extracting from Authorization header
+        // If region is the default, take it from the credential scope of the
+        // `Authorization` header or of a presigned URL.
         if target.region == "us-east-1" {
-            if let Some(region) =
-                winterbaume_core::auth::extract_region_from_headers(&request.headers)
+            if let Some(scope) =
+                winterbaume_core::auth::credential_scope(&request.uri, &request.headers)
             {
-                target.region = region;
+                target.region = scope.region;
             }
         }
 
@@ -604,6 +644,17 @@ impl S3Service {
 
         // Parse query string for list-type, etc.
         let query = parse_query_from_uri(&request.uri);
+
+        if self.anonymous_access_control
+            && !winterbaume_core::auth::is_signed(&request.uri, &request.headers)
+        {
+            if let Some(denied) = self
+                .refuse_anonymous(&state, &target, &request, &query)
+                .await
+            {
+                return denied;
+            }
+        }
 
         if self.bucket_policy_enforcement || self.session_policies.is_some() {
             if let Some(bucket) = &target.bucket {
@@ -1221,6 +1272,48 @@ impl S3Service {
     /// and return the first that an explicit `Deny` covers. Buckets that do
     /// not exist ( in this account and region ) have no policy; the handler
     /// reports them as it always did.
+    /// The `AccessDenied` for an anonymous request the bucket does not make
+    /// public, if it does not. See
+    /// [`S3Service::with_anonymous_access_control`].
+    async fn refuse_anonymous(
+        &self,
+        state: &Arc<tokio::sync::RwLock<S3State>>,
+        target: &S3Target,
+        request: &MockRequest,
+        query: &std::collections::HashMap<String, String>,
+    ) -> Option<MockResponse> {
+        let method = request.method.as_str();
+        let head = method == "HEAD";
+        let Some(bucket) = &target.bucket else {
+            return Some(anonymous_access_denied("/", head));
+        };
+        let permissions = crate::bucket_policy::required_permissions(
+            method,
+            bucket,
+            target.key.as_deref(),
+            query,
+            &request.headers,
+        );
+        let resource = match &target.key {
+            Some(key) => format!("/{bucket}/{key}"),
+            None => format!("/{bucket}"),
+        };
+        let state = state.read().await;
+        if !state.buckets.contains_key(bucket) {
+            // AWS tells anyone that a bucket does not exist.
+            return (!matches!(method, "GET" | "HEAD"))
+                .then(|| anonymous_access_denied(&resource, head));
+        }
+        if permissions.is_empty() {
+            return Some(anonymous_access_denied(&resource, head));
+        }
+        let context = crate::bucket_policy::request_context(request, query);
+        permissions
+            .iter()
+            .any(|permission| !crate::bucket_policy::public_allows(&state, permission, &context))
+            .then(|| anonymous_access_denied(&resource, head))
+    }
+
     async fn first_denied_permission(
         &self,
         state: &Arc<tokio::sync::RwLock<S3State>>,
@@ -5378,6 +5471,7 @@ fn insert_transition_default_minimum_object_size(headers: &mut http::HeaderMap, 
 fn s3_error_response(err: &S3Error) -> MockResponse {
     let (status, code) = match err {
         S3Error::InvalidBucketName { .. } => (400, "InvalidBucketName"),
+        S3Error::AccessDenied { .. } => (403, "AccessDenied"),
         S3Error::BucketAlreadyOwnedByYou { .. } => (409, "BucketAlreadyOwnedByYou"),
         S3Error::BucketNotEmpty { .. } => (409, "BucketNotEmpty"),
         S3Error::NoSuchBucket { .. } => (404, "NoSuchBucket"),
@@ -5450,6 +5544,20 @@ enum DenialReason {
     SessionPolicyDeny,
     /// The session policy has no `Allow` for the request.
     NoSessionPolicyAllow,
+}
+
+/// S3's `AccessDenied` for an anonymous request.
+fn anonymous_access_denied(resource: &str, head: bool) -> MockResponse {
+    if head {
+        return MockResponse {
+            status: 403,
+            headers: http::HeaderMap::new(),
+            body: Bytes::new(),
+        };
+    }
+    s3_error_response(&S3Error::AccessDenied {
+        resource: resource.to_string(),
+    })
 }
 
 /// S3's `AccessDenied` for a permission a policy refuses. `HEAD` responses

@@ -248,6 +248,10 @@ pub enum S3Error {
 
     #[error("The requested range is not satisfiable")]
     InvalidRange { resource: String },
+
+    /// An anonymous request to a bucket that does not make it public.
+    #[error("Access Denied")]
+    AccessDenied { resource: String },
 }
 
 impl S3Error {
@@ -255,6 +259,7 @@ impl S3Error {
     pub fn resource(&self) -> &str {
         match self {
             S3Error::InvalidBucketName { resource }
+            | S3Error::AccessDenied { resource }
             | S3Error::BucketAlreadyOwnedByYou { resource }
             | S3Error::BucketNotEmpty { resource }
             | S3Error::NoSuchBucket { resource }

@@ -297,15 +297,16 @@ impl Router {
             }
         }
 
-        // Fall back to Authorization header SigV4 credential scope
-        if let Some(service_name) = winterbaume_core::auth::extract_service_from_headers(headers) {
-            if let Some(route) = self
-                .routes
-                .iter()
-                .find(|r| r.service.service_name() == service_name)
-            {
-                return Some(Arc::clone(&route.service));
-            }
+        // Fall back to the signature: the SigV4 credential scope of the
+        // `Authorization` header or of a presigned URL ( issue #81 ); requests
+        // without one ( anonymous, or SigV2 ) go to S3 ( issue #82 ).
+        let service_name = winterbaume_core::auth::extract_service_from_signature(uri, headers);
+        if let Some(route) = self
+            .routes
+            .iter()
+            .find(|r| r.service.service_name() == service_name)
+        {
+            return Some(Arc::clone(&route.service));
         }
 
         None
@@ -612,7 +613,10 @@ async fn register_all_services(
         Some(vfs) => winterbaume_s3::S3Service::recover_with_vfs(Arc::clone(vfs)).await?,
         None => winterbaume_s3::S3Service::new(),
     }
-    .with_bucket_policy_enforcement(behaviours.s3_enforce_bucket_policies);
+    .with_bucket_policy_enforcement(behaviours.s3_enforce_bucket_policies)
+    // Requests reaching the server without a signature are anonymous, as on
+    // AWS ( issue #82 ).
+    .with_anonymous_access_control(true);
     if behaviours.s3_enforce_session_policies {
         s3_service = s3_service
             .with_session_policy_enforcement(Arc::new(StsSessionPolicies(Arc::clone(&sts))));
@@ -5589,6 +5593,52 @@ async fn serve() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn presigned_and_unsigned_requests_are_routed_to_s3() {
+        let router = Router::new(vec![
+            Arc::new(winterbaume_s3::S3Service::new()) as Arc<dyn MockService>,
+            Arc::new(winterbaume_sqs::SqsService::new()) as Arc<dyn MockService>,
+        ]);
+        let name = |uri: &str, headers: &http::HeaderMap| {
+            router
+                .find_service(uri, headers)
+                .map(|service| service.service_name().to_string())
+        };
+        let none = http::HeaderMap::new();
+        // Issue #81: a presigned URL names its service in X-Amz-Credential.
+        let presigned = "https://127.0.0.1:4566/b/k.txt?X-Amz-Algorithm=AWS4-HMAC-SHA256\
+                         &X-Amz-Credential=test%2F20261125%2Fus-east-1%2Fs3%2Faws4_request\
+                         &X-Amz-Signature=abc";
+        assert_eq!(name(presigned, &none).as_deref(), Some("s3"));
+        // Issue #82: a request without a signature can only be for S3.
+        assert_eq!(
+            name("https://127.0.0.1:4566/probe-unsigned-bucket", &none).as_deref(),
+            Some("s3")
+        );
+        // A SigV4 header still decides.
+        let mut headers = http::HeaderMap::new();
+        headers.insert(
+            http::header::AUTHORIZATION,
+            "AWS4-HMAC-SHA256 Credential=AKID/20261125/us-east-1/sqs/aws4_request, \
+             SignedHeaders=host, Signature=abc"
+                .parse()
+                .unwrap(),
+        );
+        assert_eq!(
+            name("https://127.0.0.1:4566/", &headers).as_deref(),
+            Some("sqs")
+        );
+        // A service that is not registered is still unknown.
+        headers.insert(
+            http::header::AUTHORIZATION,
+            "AWS4-HMAC-SHA256 Credential=AKID/20261125/us-east-1/nosuch/aws4_request, \
+             SignedHeaders=host, Signature=abc"
+                .parse()
+                .unwrap(),
+        );
+        assert_eq!(name("https://127.0.0.1:4566/", &headers), None);
+    }
 
     #[test]
     fn resolve_relaxations_accepts_known_names() {

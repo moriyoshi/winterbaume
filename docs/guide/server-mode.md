@@ -322,7 +322,7 @@ When a backend option is set but the corresponding feature was not compiled in, 
 
 ## Opt-in behaviours
 
-By default the server authorises nothing and executes nothing: every request is allowed, and `Invoke` answers with a placeholder. Two options make it behave more like AWS when a test needs that.
+By default the server authorises nothing and executes nothing: every signed request is allowed (anonymous S3 requests are refused unless the bucket is public, see [Routing](#routing)), and `Invoke` answers with a placeholder. Two options make it behave more like AWS when a test needs that.
 
 ### `--s3-enforce-bucket-policies` — bucket policy enforcement
 
@@ -457,9 +457,17 @@ In library mode, pass the same set to the service: `StsService::new().with_relax
 The server uses two routing strategies, tried in order:
 
 1. **URL pattern matching** — each service registers regex patterns on the request host (e.g. `s3\..*\.amazonaws\.com`). The first match wins.
-2. **SigV4 credential scope** — if no pattern matches, the service name is extracted from the `Authorization` header's credential scope (e.g. `..../s3/aws4_request`).
+2. **The service name in the host**, as in `sqs.us-east-1.amazonaws.com`.
+3. **SigV4 credential scope** — the service name from the credential scope (e.g. `..../s3/aws4_request`) of the `Authorization` header, or of `X-Amz-Credential` in a presigned URL. The scope's region also selects the region.
+4. **S3** — a request with no SigV4 credential scope at all is anonymous or signed with SigV2, which only S3 accepts.
 
-A request that matches no service returns `404 UnknownService`.
+A request whose credential scope names a service the server does not have returns `404 UnknownService`.
+
+S3 treats a request without any signature as anonymous, as AWS does. It is answered `403 AccessDenied` unless the bucket is public for it:
+- either the bucket policy has an `Allow` for `Principal: "*"` and the bucket's public access block does not set `RestrictPublicBuckets`;
+- or ACLs are enabled (object ownership is not `BucketOwnerEnforced`) and an ACL grants `AllUsers` access.
+
+Presigned URLs are signed requests, so they reach private buckets. Signatures are not verified.
 
 ## State lifecycle
 

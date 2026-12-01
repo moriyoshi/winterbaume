@@ -77,9 +77,10 @@ impl MockAwsClient {
     }
 
     /// The service for a request: by URL pattern, then by the service name
-    /// in the host, then by the SigV4 credential scope of the
-    /// `Authorization` header ( for requests sent to an address that is not
-    /// an AWS endpoint ).
+    /// in the host, then by its signature, for requests sent to an address
+    /// that is not an AWS endpoint ( see
+    /// [`auth::extract_service_from_signature`]: the SigV4 credential scope of
+    /// the `Authorization` header or of a presigned URL, else S3 ).
     fn find_service(
         routes: &[ServiceRoute],
         uri: &str,
@@ -91,7 +92,7 @@ impl MockAwsClient {
                 Self::find_service_by_name(routes, &service_name)
             })
             .or_else(|| {
-                let service_name = auth::extract_service_from_headers(headers)?;
+                let service_name = auth::extract_service_from_signature(uri, headers);
                 Self::find_service_by_name(routes, &service_name)
             })
     }
