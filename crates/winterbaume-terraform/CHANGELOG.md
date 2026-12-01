@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.5.0 - 2026-12-01
+
+### Changed
+- Breaking: moves onto `winterbaume-s3` v3.0.0 and `winterbaume-lambda` v4.0.0. The S3 and Lambda converters take `Arc<S3Service>` and `Arc<LambdaService>` in their constructors, so callers must pass services of those versions.
+
+### Internal
+- Also picks up the dependency-only releases of the other service crates and `winterbaume-core` v0.3.3.
+
 ## v0.4.0 - 2026-11-27
 
 ### Internal

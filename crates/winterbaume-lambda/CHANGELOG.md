@@ -1,5 +1,21 @@
 # Changelog
 
+## v4.0.0 - 2026-12-01
+
+### Added
+- Code execution: `LambdaService::with_code_execution` takes a `LambdaExecutor`, which runs the deployed ZIP package on `Invoke` ( the `execution` module: `FunctionTarget`, `InvokeRequest`, `InvocationOutcome`, `CodeSource`, `StubReason`, and helpers for the function environment, `START` / `END` / `REPORT` log framing and package unpacking ). `winterbaume-lambda-vm` provides one. Unhandled errors return `X-Amz-Function-Error: Unhandled`, `LogType: Tail` returns the log, `Event` runs in the background and `DryRun` returns 204 (#48, #57).
+- Every `Invoke` response says whether code ran: `x-winterbaume-lambda-execution: executed` or `stub`, and a stub adds `x-winterbaume-lambda-stub-reason` (#57).
+- Code packages are kept in the service's `BlobStore` ( `LambdaService::with_vfs`, `BlobBackedService` ); snapshots carry their digests and still load the older inline shape (#57).
+- The `lambda-run-on-host-architecture` relaxation ( `RUN_ON_HOST_ARCHITECTURE` ) runs functions built for the other architecture on the host's (#57).
+- `CreateFunction` and `UpdateFunctionConfiguration` check `Runtime` ( the `runtimes` module ): a value outside the API's enum is a `ValidationException`, and a retired runtime past AWS's block date an `InvalidParameterValueException`; `nodejs` ( Node.js 0.10 ) is refused, for one (#57).
+
+### Fixed
+- A published version, or an alias to one, runs the code and configuration it was published with (#57).
+- Requests sent to a local address take their region from the SigV4 credential scope instead of `us-east-1` (#57).
+
+### Changed
+- Breaking: `LambdaState` gains `code_packages`, and `FunctionVersion` gains `config`; both structs have only public fields, so struct literals must set them (#57).
+
 ## v3.0.1 - 2026-11-27
 
 ### Internal

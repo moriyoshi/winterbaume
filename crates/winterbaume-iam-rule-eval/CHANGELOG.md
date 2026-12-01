@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.3.1 - 2026-12-01
+
+### Internal
+- Removes the unused `thiserror` dependency, which Cargo 1.100 reports (#92).
+
 ## v0.3.0 - 2026-11-21
 
 ### Added

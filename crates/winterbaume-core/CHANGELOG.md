@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.3.3 - 2026-12-01
+
+### Added
+- `RequestDispatcher` and `MockAws::dispatcher()`: hand a request to the services of a mock environment without going through an SDK, as the Lambda executor does for functions' AWS calls (#57).
+- `auth::extract_region`: the region of a request, from the endpoint host when it is an AWS one, else from the SigV4 credential scope (#57).
+- `auth::CredentialScope`, `auth::credential_scope` ( from the `Authorization` header or a presigned URL's `X-Amz-Credential` ), `auth::is_signed` ( any SigV4 or SigV2 signature ) and `auth::extract_service_from_signature` (#81, #82, #93).
+
+### Changed
+- `MockAwsClient` routes a request whose host names no service by its signature: the SigV4 credential scope of the `Authorization` header (#57), else of a presigned URL (#81), else to S3, the only service that accepts anonymous and SigV2 requests (#82, #93). Such requests used to get `404 UnknownService`.
+
 ## v0.3.2 - 2026-11-27
 
 ### Fixed

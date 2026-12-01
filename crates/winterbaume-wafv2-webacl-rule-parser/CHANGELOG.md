@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.1 - 2026-12-01
+
+### Internal
+- Removes the unused `serde` dependency, which Cargo 1.100 reports (#92).
+
 ## v0.2.0 - 2026-05-13
 
 ### Internal

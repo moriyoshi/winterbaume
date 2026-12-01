@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.4 - 2026-12-01
+
+### Internal
+- Removes the unused `md-5` dependency, which Cargo 1.100 reports (#92).
+- Also picks up `winterbaume-core` v0.3.3.
+
 ## v0.2.3 - 2026-11-27
 
 ### Internal
