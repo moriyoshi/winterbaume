@@ -40,11 +40,67 @@ pub fn extract_region(uri: &str, headers: &http::HeaderMap) -> String {
     });
     from_host
         .or_else(|| {
-            extract_region_from_headers(headers).filter(|r| {
-                !r.is_empty() && r.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-            })
+            credential_scope(uri, headers)
+                .map(|scope| scope.region)
+                .filter(|r| {
+                    !r.is_empty() && r.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+                })
         })
         .unwrap_or_else(|| "us-east-1".to_string())
+}
+
+/// The SigV4 credential scope of a request:
+/// `<access key>/<date>/<region>/<service>/aws4_request`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CredentialScope {
+    pub access_key: String,
+    pub date: String,
+    pub region: String,
+    pub service: String,
+}
+
+impl CredentialScope {
+    fn parse(credential: &str) -> Option<Self> {
+        let mut parts = credential.split('/');
+        let scope = Self {
+            access_key: parts.next()?.to_string(),
+            date: parts.next()?.to_string(),
+            region: parts.next()?.to_string(),
+            service: parts.next()?.to_string(),
+        };
+        (!scope.service.is_empty()).then_some(scope)
+    }
+}
+
+/// The credential scope a request is signed with: from the SigV4
+/// `Authorization` header, or from `X-Amz-Credential` of a presigned URL.
+/// The signature is not checked.
+pub fn credential_scope(uri: &str, headers: &http::HeaderMap) -> Option<CredentialScope> {
+    extract_credential_from_headers(headers)
+        .or_else(|| query_parameter(uri, "X-Amz-Credential"))
+        .and_then(|credential| CredentialScope::parse(&credential))
+}
+
+/// Whether a request carries an AWS signature of any kind: an
+/// `Authorization` header ( SigV4, or S3's SigV2 `AWS <key>:<signature>` ), or
+/// a presigned URL ( SigV4 `X-Amz-Credential`, or SigV2 `AWSAccessKeyId` with
+/// `Signature` ).  A request without one is anonymous.
+pub fn is_signed(uri: &str, headers: &http::HeaderMap) -> bool {
+    headers.contains_key(http::header::AUTHORIZATION)
+        || query_parameter(uri, "X-Amz-Credential").is_some()
+        || (query_parameter(uri, "AWSAccessKeyId").is_some()
+            && query_parameter(uri, "Signature").is_some())
+}
+
+/// The service a request names through its signature, for a request sent
+/// to an address that is not an AWS endpoint: the service of its SigV4
+/// credential scope ( header or presigned URL ).  Requests without one, being
+/// anonymous or signed with SigV2, can only be for S3, the one service that
+/// still accepts them.
+pub fn extract_service_from_signature(uri: &str, headers: &http::HeaderMap) -> String {
+    credential_scope(uri, headers)
+        .map(|scope| scope.service)
+        .unwrap_or_else(|| "s3".to_string())
 }
 
 /// Extract the AWS service name from the Authorization header's SigV4 credential scope.
@@ -105,6 +161,17 @@ fn extract_credential_from_headers(headers: &http::HeaderMap) -> Option<String> 
     Some(after[..end].to_string())
 }
 
+/// The percent-decoded value of query parameter `name`, if present.
+fn query_parameter(uri: &str, name: &str) -> Option<String> {
+    let query = uri.split_once('?')?.1;
+    let query = query.split('#').next().unwrap_or(query);
+    query.split('&').find_map(|pair| {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        (crate::protocol::common::percent_decode(key) == name)
+            .then(|| crate::protocol::common::percent_decode(value))
+    })
+}
+
 fn extract_host(uri: &str) -> Option<&str> {
     // Strip scheme
     let after_scheme = uri
@@ -156,7 +223,7 @@ mod tests {
         );
     }
 
-    fn make_auth_header(credential: &str) -> http::HeaderMap {
+    pub(super) fn make_auth_header(credential: &str) -> http::HeaderMap {
         let mut headers = http::HeaderMap::new();
         headers.insert(
             http::header::AUTHORIZATION,
@@ -222,6 +289,56 @@ mod tests {
 #[cfg(test)]
 mod region_tests {
     use super::*;
+
+    #[test]
+    fn presigned_urls_carry_their_credential_scope_in_the_query() {
+        let uri = "http://127.0.0.1:4566/bucket/key.txt?X-Amz-Algorithm=AWS4-HMAC-SHA256\
+                   &X-Amz-Credential=test%2F20261125%2Feu-west-1%2Fs3%2Faws4_request\
+                   &X-Amz-Date=20261125T000000Z&X-Amz-Expires=300&X-Amz-SignedHeaders=host\
+                   &X-Amz-Signature=abc";
+        let headers = http::HeaderMap::new();
+        let scope = credential_scope(uri, &headers).unwrap();
+        assert_eq!(scope.access_key, "test");
+        assert_eq!(scope.region, "eu-west-1");
+        assert_eq!(scope.service, "s3");
+        assert_eq!(extract_service_from_signature(uri, &headers), "s3");
+        assert_eq!(extract_region(uri, &headers), "eu-west-1");
+        assert!(is_signed(uri, &headers));
+    }
+
+    #[test]
+    fn the_authorization_header_wins_over_the_query() {
+        let headers = super::tests::make_auth_header("AKID/20260224/us-west-2/sqs/aws4_request");
+        let uri =
+            "http://127.0.0.1/?X-Amz-Credential=other%2F20260224%2Feu-west-1%2Fs3%2Faws4_request";
+        assert_eq!(extract_service_from_signature(uri, &headers), "sqs");
+        assert_eq!(extract_region(uri, &headers), "us-west-2");
+    }
+
+    #[test]
+    fn unsigned_and_sigv2_requests_are_for_s3() {
+        let empty = http::HeaderMap::new();
+        let uri = "http://127.0.0.1:4566/bucket/key";
+        assert!(!is_signed(uri, &empty));
+        assert_eq!(extract_service_from_signature(uri, &empty), "s3");
+        assert!(credential_scope(uri, &empty).is_none());
+
+        let mut sigv2 = http::HeaderMap::new();
+        sigv2.insert(
+            http::header::AUTHORIZATION,
+            "AWS AKIAIOSFODNN7EXAMPLE:c2lnbmF0dXJl".parse().unwrap(),
+        );
+        assert!(is_signed(uri, &sigv2));
+        assert_eq!(extract_service_from_signature(uri, &sigv2), "s3");
+
+        let presigned_v2 = "http://127.0.0.1/b/k?AWSAccessKeyId=AKID&Expires=1&Signature=x";
+        assert!(is_signed(presigned_v2, &empty));
+        // A parameter that only starts like one does not count.
+        assert!(!is_signed(
+            "http://127.0.0.1/b/k?X-Amz-Credentials=x",
+            &empty
+        ));
+    }
 
     #[test]
     fn region_comes_from_the_host_then_the_credential_scope() {
