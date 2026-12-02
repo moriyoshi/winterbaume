@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.3.2 - 2026-12-01
+
+### Internal
+- Dependency-only release for `winterbaume-sqs` v0.3.2; no change to this crate's own code.
+
 ## v0.3.1 - 2026-11-27
 
 ### Internal

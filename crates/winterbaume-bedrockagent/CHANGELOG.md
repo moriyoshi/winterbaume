@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.4 - 2026-12-01
+
+### Internal
+- Dependency-only release for `winterbaume-core` v0.3.3, `winterbaume-bedrock-flow-parser` v0.2.1 and `winterbaume-bedrock-flow-validator` v0.2.1; no change to this crate's own code.
+
 ## v0.2.3 - 2026-11-27
 
 ### Internal

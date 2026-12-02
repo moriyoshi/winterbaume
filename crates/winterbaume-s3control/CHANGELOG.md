@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.5.0 - 2026-12-01
+
+### Changed
+- Breaking: moves onto `winterbaume-s3` v3.0.0. `S3ControlService::with_s3_service` takes an `Arc<winterbaume_s3::S3Service>`, so callers must pass an S3 v3 service.
+
+### Internal
+- Inherits the workspace lints ( `[lints] workspace = true` ), which Cargo 1.100 asks for (#92).
+- Also picks up `winterbaume-core` v0.3.3.
+
 ## v0.4.0 - 2026-11-27
 
 ### Internal

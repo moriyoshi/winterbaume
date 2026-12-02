@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.2.12 - 2026-12-01
+
+### Added
+- `--lambda-execute` runs deployed Lambda ZIP functions on `Invoke` in libkrun microVMs on the stock AWS base images ( the default `lambda-vm` feature, on Linux and macOS arm64 ). The server binary is its own VM helper and carries the guest agent. Options: `--lambda-network`, `--lambda-libkrun`, `--lambda-vm-helper`, `--lambda-agent`, `--lambda-image-dir`, `--lambda-image-cache-dir`, `--lambda-offline`, `--lambda-registry`, `--lambda-warm-ttl`, `--lambda-max-environments`, `--lambda-max-environments-per-function`, `--lambda-vm-memory`, `--lambda-vm-vcpus`, each with a `WB_LAMBDA_*` variable and a `[lambda]` key; `--relax lambda-run-on-host-architecture`. Functions' AWS calls go to this server (#48, #57).
+- Amplify UI Builder is served; the server depended on it without registering it (#92).
+
+### Fixed
+- Presigned URLs are routed by `X-Amz-Credential` instead of getting `404 UnknownService` (#81, #93).
+- Unsigned requests go to S3 and are answered as S3 answers anonymous requests: `403 AccessDenied` unless the bucket is public, `404 NoSuchBucket` for a missing bucket (#82, #93).
+- S3 conditional writes are atomic, and checksum headers are verified ( `winterbaume-s3` v3.0.0, #91 ).
+
 ## v0.2.11 - 2026-11-27
 
 ### Added

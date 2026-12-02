@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.1 - 2026-12-01
+
+### Internal
+- Dependency-only release for `winterbaume-bedrock-flow-parser` v0.2.1; no change to this crate's own code.
+
 ## v0.2.0 - 2026-05-13
 
 ### Internal

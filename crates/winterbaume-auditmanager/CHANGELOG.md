@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.4 - 2026-12-01
+
+### Internal
+- Inherits the workspace lints ( `[lints] workspace = true` ), which Cargo 1.100 asks for; the workspace lints only allow, so nothing new fires (#92).
+- Also picks up `winterbaume-core` v0.3.3.
+
 ## v0.2.3 - 2026-11-27
 
 ### Internal

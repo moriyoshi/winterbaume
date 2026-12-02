@@ -1,5 +1,19 @@
 # Changelog
 
+## v3.0.0 - 2026-12-01
+
+### Added
+- `S3Service::with_anonymous_access_control` and `S3Service::anonymous_access_control`: a request without any signature is anonymous and is answered `403 AccessDenied` unless the bucket is public for it ( an `Allow` for `Principal: "*"` without `RestrictPublicBuckets`, or an `AllUsers` ACL grant where ACLs are enabled ). `GET` and `HEAD` of a missing bucket stay `404 NoSuchBucket`. Off by default; `winterbaume-server` switches it on (#82, #93).
+
+### Fixed
+- Conditional writes are atomic: `If-None-Match: *` and `If-Match` on `PutObject`, `CopyObject` and `CompleteMultipartUpload` are checked again under the lock that commits the write, so of concurrent writers only the first to finish succeeds and the others get `412 PreconditionFailed`. Concurrent unconditional writers no longer leak or double-delete a blob version, and `CompleteMultipartUpload` keeps its parts until the commit (#91).
+- `If-Match` on a key with no current version is `404 NoSuchKey`, not `412` (#91).
+- `x-amz-checksum-crc32`, `-crc32c`, `-crc64nvme`, `-sha1` and `-sha256` headers are verified on `PUT` and `POST` bodies, except `CompleteMultipartUpload` and copies: a mismatch is `400 BadDigest`, a malformed value `400 InvalidRequest` (#91).
+- A presigned URL's credential scope selects the bucket's region, as the `Authorization` header's does (#81, #93).
+
+### Changed
+- Breaking: `S3Error` gains `InvalidChecksumValue` (#91) and `AccessDenied` (#93). It has no `#[non_exhaustive]`, so exhaustive matches on it must handle them.
+
 ## v2.0.0 - 2026-11-27
 
 ### Added

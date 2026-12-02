@@ -1,15 +1,32 @@
-# Release plan overrides for the 2026-11-27 cut.
+# Release plan overrides for the 2026-12-01 cut.
 #
 # cargo-semver-checks is not installed, so the plan sees only new `pub`
 # items and the dependency graph. Each entry below corrects it by hand.
 [bumps]
-# Issue #84 ( PR #86 ) added three variants to `winterbaume_s3::state::S3Error`,
-# a public enum without `#[non_exhaustive]`, which breaks exhaustive matches.
-# At 1.1.1 the heuristic's `minor` is not a breaking step.
+# Issue #91 ( `InvalidChecksumValue` ) and issue #93 ( `AccessDenied` ) added
+# variants to `winterbaume_s3::state::S3Error`, a public enum without
+# `#[non_exhaustive]`, which breaks exhaustive matches. The heuristic gave a
+# minor.
 winterbaume-s3 = "major"
 
-# These take `Arc<winterbaume_s3::S3Service>` in public constructors
-# ( `S3ControlService::with_s3_service`, the S3 converters' `new` ), so moving
-# them onto S3 2.0 breaks callers that pass an S3 1.x service.
+# PR #57 added public fields to `LambdaState` ( `code_packages` ) and
+# `FunctionVersion` ( `config` ), structs whose fields are all public, so struct
+# literals no longer compile; the 2026-11-27 cut treated the same change to
+# STS's `AssumedRole` as breaking. The heuristic gave a minor.
+winterbaume-lambda = "major"
+
+# Only additions ( `RequestDispatcher`, `MockAws::dispatcher`,
+# `auth::credential_scope`, `auth::is_signed`, ... ), as in 0.3.1. Under 0.x
+# the heuristic's minor is the breaking step, 0.4.0, which every service crate
+# would have to follow with a breaking bump of its own.
+winterbaume-core = "patch"
+
+# These take `Arc<winterbaume_s3::S3Service>` ( and the Terraform converters
+# `Arc<winterbaume_lambda::LambdaService>` ) in public constructors, so moving
+# onto S3 3.0 and Lambda 4.0 breaks callers that pass the older services.
 winterbaume-s3control = "minor"
 winterbaume-terraform = "minor"
+
+# The umbrella re-exports S3 3.0 and Lambda 4.0, and PR #92 added 74
+# re-exports, three features and a complete `full`.
+winterbaume = "0.8.0"

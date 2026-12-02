@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.4 - 2026-12-01
+
+### Internal
+- Dependency-only release for `winterbaume-core` v0.3.3, `winterbaume-wafv2-wcu-calculator` v0.2.1 and `winterbaume-wafv2-webacl-rule-parser` v0.2.1; no change to this crate's own code.
+
 ## v0.2.3 - 2026-11-27
 
 ### Internal
