@@ -1,7 +1,7 @@
 //! Workspace discovery via `cargo metadata` and `cargo locate-project`.
 //!
-//! Returns both the publishable-member list (for the harness's plan stage) and
-//! the resolved dependency graph (for the batch stage's topology sort).
+//! Returns the publishable members with their declared dependencies, which
+//! both the plan stage and the publish order ( [`topo_sort`] ) use.
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::env;
@@ -70,7 +70,6 @@ impl CargoExe {
 pub struct Metadata {
     pub workspace_members: Vec<String>,
     pub packages: Vec<Package>,
-    pub resolve: Resolve,
 }
 
 #[derive(Deserialize)]
@@ -94,6 +93,19 @@ pub struct Dep {
     /// The dependency's *package* name. For renamed deps, `rename` is the
     /// local alias; this field always points at the upstream package.
     pub name: String,
+    /// `None` for a normal dependency, `Some("build")` or `Some("dev")`.
+    #[serde(default)]
+    pub kind: Option<String>,
+}
+
+impl Dep {
+    /// Whether crates.io needs this dependency to exist before the crate
+    /// that declares it can be published: normal and build dependencies,
+    /// optional ones included. Dev-dependencies do not count ( and may form
+    /// cycles ).
+    pub fn needed_to_publish(&self) -> bool {
+        self.kind.as_deref() != Some("dev")
+    }
 }
 
 impl Package {
@@ -107,22 +119,6 @@ impl Package {
             .parent()
             .expect("manifest_path always has a parent")
     }
-}
-
-#[derive(Deserialize)]
-pub struct Resolve {
-    pub nodes: Vec<Node>,
-}
-
-#[derive(Deserialize)]
-pub struct Node {
-    pub id: String,
-    pub deps: Vec<NodeDep>,
-}
-
-#[derive(Deserialize)]
-pub struct NodeDep {
-    pub pkg: String,
 }
 
 pub fn workspace_root(cargo: &CargoExe) -> Result<PathBuf, Error> {
@@ -169,34 +165,27 @@ pub fn publishable_members(meta: &Metadata) -> Vec<&Package> {
 /// are published after their workspace dependencies. Edges outside the subset
 /// are dropped — the caller is responsible for ordering any prerequisite
 /// publish that lives outside the subset.
-pub fn topo_sort(meta: &Metadata, members: &[&Package]) -> Result<Vec<String>, Error> {
-    let member_ids: BTreeSet<&str> = members.iter().map(|p| p.id.as_str()).collect();
-    let id_to_name: HashMap<&str, &str> = meta
-        .packages
+///
+/// The edges are the *declared* normal and build dependencies, optional ones
+/// included: crates.io requires every one of them to exist, but the resolved
+/// graph of `cargo metadata` leaves out optional dependencies whose features
+/// are off. Sorting by the resolved graph put the umbrella crate, which
+/// declares every service crate as optional, first ( 2026-12-01 release ).
+pub fn topo_sort(members: &[&Package]) -> Result<Vec<String>, Error> {
+    let names: BTreeSet<&str> = members.iter().map(|p| p.name.as_str()).collect();
+    let deps: HashMap<String, BTreeSet<String>> = members
         .iter()
-        .map(|p| (p.id.as_str(), p.name.as_str()))
+        .map(|p| {
+            let edges = p
+                .dependencies
+                .iter()
+                .filter(|d| d.needed_to_publish())
+                .filter(|d| d.name != p.name && names.contains(d.name.as_str()))
+                .map(|d| d.name.clone())
+                .collect();
+            (p.name.clone(), edges)
+        })
         .collect();
-
-    let mut deps: HashMap<String, BTreeSet<String>> = members
-        .iter()
-        .map(|p| (p.name.clone(), BTreeSet::new()))
-        .collect();
-
-    for node in &meta.resolve.nodes {
-        if !member_ids.contains(node.id.as_str()) {
-            continue;
-        }
-        let src = id_to_name[node.id.as_str()];
-        for d in &node.deps {
-            if member_ids.contains(d.pkg.as_str()) {
-                let dep_name = id_to_name[d.pkg.as_str()];
-                if dep_name == src {
-                    continue;
-                }
-                deps.get_mut(src).unwrap().insert(dep_name.to_string());
-            }
-        }
-    }
 
     let mut indeg: HashMap<String, usize> =
         deps.iter().map(|(n, d)| (n.clone(), d.len())).collect();
@@ -240,4 +229,73 @@ pub fn topo_sort(meta: &Metadata, members: &[&Package]) -> Result<Vec<String>, E
         return Err(Error::Cycle(missing));
     }
     Ok(order)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn package(name: &str, deps: &[(&str, Option<&str>)]) -> Package {
+        Package {
+            id: format!("path+file:///ws/{name}#0.1.0"),
+            name: name.to_string(),
+            version: "0.1.0".to_string(),
+            manifest_path: PathBuf::from(format!("/ws/{name}/Cargo.toml")),
+            publish: None,
+            dependencies: deps
+                .iter()
+                .map(|(dep, kind)| Dep {
+                    name: dep.to_string(),
+                    kind: kind.map(str::to_string),
+                })
+                .collect(),
+        }
+    }
+
+    fn position(order: &[String], name: &str) -> usize {
+        order.iter().position(|n| n == name).unwrap()
+    }
+
+    /// The umbrella crate declares every service crate as an optional
+    /// dependency: it must still come after all of them.
+    #[test]
+    fn optional_and_build_dependencies_come_first() {
+        let packages = [
+            package("umbrella", &[("svc-a", None), ("svc-b", None)]),
+            package("svc-a", &[("core", None)]),
+            package("svc-b", &[("core", None), ("codegen", Some("build"))]),
+            package("codegen", &[]),
+            package("core", &[]),
+        ];
+        let members: Vec<&Package> = packages.iter().collect();
+        let order = topo_sort(&members).unwrap();
+        assert_eq!(order.len(), 5);
+        assert!(position(&order, "core") < position(&order, "svc-a"));
+        assert!(position(&order, "codegen") < position(&order, "svc-b"));
+        for svc in ["svc-a", "svc-b"] {
+            assert!(
+                position(&order, svc) < position(&order, "umbrella"),
+                "{order:?}"
+            );
+        }
+    }
+
+    /// Dev-dependencies need not be published first, and a crate whose tests
+    /// use one of its dependants would otherwise be a cycle.
+    #[test]
+    fn dev_dependencies_neither_order_nor_cycle() {
+        let packages = [
+            package("core", &[("svc", Some("dev"))]),
+            package("svc", &[("core", None)]),
+        ];
+        let members: Vec<&Package> = packages.iter().collect();
+        assert_eq!(topo_sort(&members).unwrap(), ["core", "svc"]);
+    }
+
+    #[test]
+    fn dependencies_outside_the_subset_are_ignored() {
+        let packages = [package("svc", &[("core", None), ("serde", None)])];
+        let members: Vec<&Package> = packages.iter().collect();
+        assert_eq!(topo_sort(&members).unwrap(), ["svc"]);
+    }
 }

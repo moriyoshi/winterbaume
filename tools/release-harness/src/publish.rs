@@ -160,7 +160,7 @@ pub fn run(cargo: &CargoExe, args: &PublishArgs) -> Result<ExitCode, Error> {
     // One workspace-wide topology, and one publish order across every group.
     let meta = cargo_metadata(cargo, &root)?;
     let all_publishable = publishable_members(&meta);
-    let full_order = topo_sort(&meta, &all_publishable)?;
+    let full_order = topo_sort(&all_publishable)?;
     let (names, targets) = publish_order(&groups, &full_order);
 
     let stages = if args.all_in_one {
@@ -410,7 +410,7 @@ pub fn run_batch(cargo: &CargoExe, args: &crate::BatchArgs) -> Result<ExitCode, 
         return Ok(ExitCode::SUCCESS);
     }
 
-    let order = topo_sort(&meta, &members)?;
+    let order = topo_sort(&members)?;
     eprintln!("workspace root: {}", root.display());
     eprintln!("publishable crates: {}", order.len());
     // `batch` commits and tags every chunk after publishing it; check git can.

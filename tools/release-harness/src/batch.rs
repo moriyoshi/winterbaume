@@ -377,25 +377,35 @@ fn run_chunk(
                 amend_commit(root, &msg, opts.sign)?;
             }
             HeadState::Unrelated { subject } => {
-                if git_status_dirty(root)? {
-                    let (status, _) = run_release_step(
-                        cargo,
-                        root,
-                        &["commit"],
-                        chunk,
-                        opts.sign,
-                        opts.no_confirm,
-                    )?;
-                    if !status.success() {
-                        return Ok(Some(status));
+                match unrelated_head_action(git_status_dirty(root)?, !needs_version.is_empty()) {
+                    UnrelatedHeadAction::Commit => {
+                        let (status, _) = run_release_step(
+                            cargo,
+                            root,
+                            &["commit"],
+                            chunk,
+                            opts.sign,
+                            opts.no_confirm,
+                        )?;
+                        if !status.success() {
+                            return Ok(Some(status));
+                        }
+                        let msg = build_commit_message(chunk, target_versions);
+                        amend_commit(root, &msg, opts.sign)?;
                     }
-                    let msg = build_commit_message(chunk, target_versions);
-                    amend_commit(root, &msg, opts.sign)?;
-                } else {
-                    return Err(Error::AmbiguousResume {
-                        chunk: chunk.to_vec(),
-                        head_subject: subject,
-                    });
+                    UnrelatedHeadAction::AlreadyCommitted => {
+                        eprintln!(
+                            "commit: nothing to commit — the manifests were already at their \
+                         versions and the tree is clean; publishing as committed at HEAD \
+                         ( {subject} )"
+                        );
+                    }
+                    UnrelatedHeadAction::Ambiguous => {
+                        return Err(Error::AmbiguousResume {
+                            chunk: chunk.to_vec(),
+                            head_subject: subject,
+                        });
+                    }
                 }
             }
         }
@@ -593,6 +603,27 @@ pub enum RunOutcome {
 enum ChunkOutcome {
     Success,
     Failure(ExitStatus),
+}
+
+/// What to do about the release commit when HEAD is not one of ours.
+#[derive(Debug, PartialEq, Eq)]
+enum UnrelatedHeadAction {
+    /// The tree holds this run's bump: commit it.
+    Commit,
+    /// This run bumped nothing and the tree is clean: the versions are
+    /// already committed, as on the merge commit of a release PR.
+    AlreadyCommitted,
+    /// This run bumped manifests, yet the tree is clean: something else
+    /// committed or discarded them. Stop rather than guess.
+    Ambiguous,
+}
+
+fn unrelated_head_action(tree_dirty: bool, bumped_in_this_run: bool) -> UnrelatedHeadAction {
+    match (tree_dirty, bumped_in_this_run) {
+        (true, _) => UnrelatedHeadAction::Commit,
+        (false, false) => UnrelatedHeadAction::AlreadyCommitted,
+        (false, true) => UnrelatedHeadAction::Ambiguous,
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -1078,20 +1109,98 @@ pub(crate) fn looks_like_semver(s: &str) -> bool {
     matches!((major, minor, patch), (Some(_), Some(_), Some(_)))
 }
 
+/// Whether `name` `version` is on crates.io.
+///
+/// Asks the sparse index first: it is served from a CDN, so checking every
+/// crate of a release does not hit the API's rate limit, which answered
+/// `429` for most of the 239 checks right after the 2026-12-01 publish. The
+/// index can lag a publish by a little, so a version it does not list is
+/// confirmed with the API. Both lookups retry transient failures; one that
+/// stays unanswered reports "not published", which makes `publish` try the
+/// crate ( cargo then says it is already there ) and `tag` refuse.
 pub(crate) fn already_on_crates_io(name: &str, version: &str) -> bool {
+    match index_versions(name) {
+        Ok(versions) if versions.contains(version) => return true,
+        Ok(_) => {}
+        Err(e) => eprintln!("warn: crates.io index lookup for {name}: {e}; asking the API"),
+    }
     let url = format!("https://crates.io/api/v1/crates/{name}/{version}");
-    match ureq::get(&url)
-        .set("User-Agent", "winterbaume-release-harness/0.1")
-        .timeout(Duration::from_secs(15))
-        .call()
-    {
-        Ok(resp) => resp.status() == 200,
-        Err(ureq::Error::Status(404, _)) => false,
+    match get_with_retries(&url) {
+        Ok(Some(_)) => true,
+        Ok(None) => false,
         Err(e) => {
             eprintln!("warn: crates.io check for {name} v{version}: {e}; will attempt publish");
             false
         }
     }
+}
+
+/// The pauses before the retries of a crates.io request.
+const LOOKUP_BACKOFF: [Duration; 2] = [Duration::from_secs(2), Duration::from_secs(5)];
+
+/// GET `url`: `Ok(Some(body))` on 200, `Ok(None)` on 404, retrying rate
+/// limits, server errors and broken connections.
+fn get_with_retries(url: &str) -> Result<Option<String>, String> {
+    let mut attempt = 0;
+    loop {
+        let result = ureq::get(url)
+            .set("User-Agent", "winterbaume-release-harness/0.1")
+            .timeout(Duration::from_secs(15))
+            .call();
+        let retryable = match result {
+            Ok(resp) => {
+                return resp
+                    .into_string()
+                    .map(Some)
+                    .map_err(|e| format!("reading {url}: {e}"));
+            }
+            Err(ureq::Error::Status(404, _)) => return Ok(None),
+            Err(ureq::Error::Status(code, _)) if code == 429 || code >= 500 => {
+                format!("status code {code}")
+            }
+            Err(ureq::Error::Status(code, _)) => return Err(format!("status code {code}")),
+            Err(e) => e.to_string(),
+        };
+        match LOOKUP_BACKOFF.get(attempt) {
+            Some(pause) => {
+                thread::sleep(*pause);
+                attempt += 1;
+            }
+            None => return Err(retryable),
+        }
+    }
+}
+
+/// The versions the sparse index lists for `name` ( none for an unknown
+/// crate ).
+fn index_versions(name: &str) -> Result<BTreeSet<String>, String> {
+    let url = format!("https://index.crates.io/{}", index_path(name));
+    Ok(get_with_retries(&url)?
+        .map(|body| parse_index_versions(&body))
+        .unwrap_or_default())
+}
+
+/// The path of a crate's file in the sparse index.
+fn index_path(name: &str) -> String {
+    let name = name.to_ascii_lowercase();
+    match name.len() {
+        1 | 2 => format!("{}/{name}", name.len()),
+        3 => format!("3/{}/{name}", &name[..1]),
+        _ => format!("{}/{}/{name}", &name[..2], &name[2..4]),
+    }
+}
+
+/// The `vers` of every line of an index file; lines that do not parse are
+/// skipped.
+fn parse_index_versions(body: &str) -> BTreeSet<String> {
+    #[derive(serde::Deserialize)]
+    struct Line {
+        vers: String,
+    }
+    body.lines()
+        .filter_map(|line| serde_json::from_str::<Line>(line).ok())
+        .map(|line| line.vers)
+        .collect()
 }
 
 /// Spawn `cmd` with stdout/stderr piped, tee both streams to our own
@@ -1184,6 +1293,56 @@ fn parse_retry_after(text: &str) -> Option<SystemTime> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_clean_tree_already_at_its_versions_needs_no_commit() {
+        // The merge commit of a release PR: nothing bumped, nothing to commit.
+        assert_eq!(
+            unrelated_head_action(false, false),
+            UnrelatedHeadAction::AlreadyCommitted
+        );
+        assert_eq!(
+            unrelated_head_action(true, true),
+            UnrelatedHeadAction::Commit
+        );
+        assert_eq!(
+            unrelated_head_action(true, false),
+            UnrelatedHeadAction::Commit
+        );
+        assert_eq!(
+            unrelated_head_action(false, true),
+            UnrelatedHeadAction::Ambiguous
+        );
+    }
+
+    #[test]
+    fn sparse_index_paths() {
+        assert_eq!(index_path("a"), "1/a");
+        assert_eq!(index_path("ab"), "2/ab");
+        assert_eq!(index_path("abc"), "3/a/abc");
+        assert_eq!(index_path("serde"), "se/rd/serde");
+        assert_eq!(
+            index_path("Winterbaume-S3"),
+            "wi/nt/winterbaume-s3",
+            "the index is lower-case"
+        );
+    }
+
+    #[test]
+    fn index_versions_are_read_line_by_line() {
+        let body = concat!(
+            r#"{"name":"winterbaume-s3","vers":"2.0.0","deps":[],"cksum":"x","features":{},"yanked":false}"#,
+            "\n",
+            r#"{"name":"winterbaume-s3","vers":"3.0.0","deps":[],"cksum":"y","features":{},"yanked":true}"#,
+            "\nnot json\n",
+        );
+        let versions = parse_index_versions(body);
+        assert_eq!(
+            versions.into_iter().collect::<Vec<_>>(),
+            ["2.0.0", "3.0.0"],
+            "yanked versions are still published"
+        );
+    }
 
     const REAL_429_OUTPUT: &str = "\
 note: the following crates have not been published yet:
