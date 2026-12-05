@@ -233,12 +233,12 @@ Everything is a state probe first and an action second, so a re-run after a part
 The bypass mode. Takes `--version <level-or-semver>` and an optional `--crates <names>...` / `--crates-file <path>` subset, runs the same chunked-publish logic without going through a plan. Used for:
 
 - **First launch.** No prior tags exist, every crate ships at the same fresh version. Drive the entire workspace in one `batch` run.
-- **Targeted retries.** A specific crate fails mid-cycle; re-run just that one without re-classifying the whole workspace.
+- **Targeted retries.** A specific crate fails mid-cycle; re-run just that one without re-classifying the whole workspace. This works on the merge commit of a release PR too: when the crates are already at their versions and the tree is clean, `batch` has nothing to commit and publishes ( and tags ) the tree as committed.
 
 Chunked-publish behaviour (shared by `publish` and `batch`):
 
-- Reads workspace members via `cargo metadata`, drops `publish = false` crates, topologically sorts the in-scope subset so dependencies publish before dependants.
-- Skips crates that are already at the target version on crates.io, making mid-launch retries idempotent. Pass `--skip-version-check` to opt out.
+- Reads workspace members via `cargo metadata`, drops `publish = false` crates, topologically sorts the in-scope subset so dependencies publish before dependants. The order follows the *declared* normal and build dependencies, optional ones included, because crates.io requires every one of them to exist. `cargo metadata`'s resolved graph leaves out optional dependencies whose features are off; sorting by it once put the umbrella crate, which declares every service crate as optional, first ( 2026-12-01 ). Dev-dependencies do not order anything.
+- Skips crates that are already at the target version on crates.io, making mid-launch retries idempotent. Pass `--skip-version-check` to opt out. The check asks the sparse index ( `index.crates.io`, a CDN ) first, and the crates.io API only for a version the index does not list yet; both retry rate limits and broken connections. Calling the API once per crate got `429` for most of a 239-crate release, which `publish` took for "not published" and `tag` refused to tag.
 - Per chunk, runs `cargo release <version> -p crate1 -p crate2 ...` with optional `--sign`, `--no-confirm`. Sleeps `--sleep` seconds between chunks (default: 660 = 600s rate window + 60s buffer).
 - A chunk that fails with crates.io HTTP 429 ("publish_new" rate limit) is retried automatically: tees cargo's output, parses the embedded `Please try again after <date> GMT` deadline, sleeps until then plus `--retry-buffer` seconds (default: 30), and re-runs the same chunk. Up to `--max-retries` retries per chunk (default: 3); other failure modes still abort immediately.
 - A failing chunk that is not a recoverable rate-limit hit aborts with a non-zero exit code. Re-running resumes from the first crate not yet at the target version on crates.io.
