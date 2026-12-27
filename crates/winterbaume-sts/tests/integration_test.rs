@@ -858,3 +858,64 @@ async fn test_get_web_identity_token() {
     // Should have an expiration
     assert!(resp.expiration().is_some(), "should have expiration");
 }
+
+/// Issue #98: IDs have capital letters and digits only.
+#[tokio::test]
+async fn test_minted_ids_have_no_lowercase_letters() {
+    let client = make_sts_client().await;
+    let role = "arn:aws:iam::123456789012:role/Approver";
+    let mut keys = Vec::new();
+    // Several, since a random ID may be right by chance.
+    for _ in 0..5 {
+        let assumed = client
+            .assume_role()
+            .role_arn(role)
+            .role_session_name("s")
+            .send()
+            .await
+            .unwrap();
+        let web = client
+            .assume_role_with_web_identity()
+            .role_arn(role)
+            .role_session_name("s")
+            .web_identity_token("token")
+            .send()
+            .await
+            .unwrap();
+        let saml = client
+            .assume_role_with_saml()
+            .role_arn(role)
+            .principal_arn("arn:aws:iam::123456789012:saml-provider/p")
+            .saml_assertion("assertion")
+            .send()
+            .await
+            .unwrap();
+        let federated = client
+            .get_federation_token()
+            .name("bob")
+            .send()
+            .await
+            .unwrap();
+        for credentials in [
+            assumed.credentials(),
+            web.credentials(),
+            saml.credentials(),
+            federated.credentials(),
+        ] {
+            keys.push(credentials.unwrap().access_key_id().to_string());
+        }
+        let role_id = assumed.assumed_role_user().unwrap().assumed_role_id();
+        let (role_id, _) = role_id.split_once(':').unwrap();
+        assert!(is_id(role_id, "AROA"), "{role_id}");
+    }
+    for key in keys {
+        assert!(is_id(&key, "ASIA") && key.len() == 20, "{key}");
+    }
+}
+
+fn is_id(id: &str, prefix: &str) -> bool {
+    id.starts_with(prefix)
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+}

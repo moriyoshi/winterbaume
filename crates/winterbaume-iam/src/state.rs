@@ -643,7 +643,7 @@ impl IamState {
             return Err(IamError::LimitExceededAccessKeys(LIMIT_KEYS_PER_USER));
         }
 
-        let access_key_id = format!("AKIA{}", random_alphanumeric(16));
+        let access_key_id = format!("AKIA{}", random_id(16));
         let secret_access_key = random_alphanumeric(40);
 
         let key = AccessKey {
@@ -2070,7 +2070,7 @@ impl IamState {
             return Err(IamError::UserNotFound(user_name.to_string()));
         }
 
-        let key_id = format!("APKA{}", random_alphanumeric(16));
+        let key_id = format!("APKA{}", random_id(16));
         let fingerprint = format!("{}:{}", random_alphanumeric(2), random_alphanumeric(47));
 
         let entry = SSHPublicKeyEntry {
@@ -2880,19 +2880,31 @@ impl IamState {
 }
 
 fn generate_resource_id(prefix: &str) -> String {
-    format!("{prefix}{}", random_alphanumeric(17))
+    format!("{prefix}{}", random_id(17))
 }
 
 fn generate_policy_id() -> String {
-    format!("A{}", random_alphanumeric(20))
+    format!("A{}", random_id(20))
+}
+
+/// The random part of an ID, such as that of an access key.  AWS uses the
+/// Base32 alphabet, without lowercase letters.
+fn random_id(len: usize) -> String {
+    random_string(b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", len)
 }
 
 fn random_alphanumeric(len: usize) -> String {
+    random_string(
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyz",
+        len,
+    )
+}
+
+fn random_string(chars: &[u8], len: usize) -> String {
     use std::collections::hash_map::DefaultHasher;
     use std::hash::{Hash, Hasher};
 
     let mut result = String::with_capacity(len);
-    let chars = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyz";
     while result.len() < len {
         let uuid = uuid::Uuid::new_v4();
         let mut hasher = DefaultHasher::new();
