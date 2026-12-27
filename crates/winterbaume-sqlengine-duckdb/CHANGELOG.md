@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.5 - 2026-12-28
+
+### Internal
+- Dependency-only release for `winterbaume-athena` v0.2.5 and `winterbaume-redshiftdata` v0.2.5; no change to this crate's own code.
+
 ## v0.2.4 - 2026-12-01
 
 ### Internal

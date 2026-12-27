@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.5 - 2026-12-28
+
+### Fixed
+- The access key IDs of role credentials have capital letters and digits only, as on AWS; they had lowercase letters and hyphens (#98, #101).
+
+### Internal
+- Also picks up `winterbaume-core` v0.3.4.
+
 ## v0.2.4 - 2026-12-01
 
 ### Internal

@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.2.13 - 2026-12-28
+
+### Added
+- `--sfn-execute` ( `WB_SFN_EXECUTE`, `[sfn] execute` ) runs Step Functions executions, in JSONata and JSONPath, with Lambda Tasks and task tokens (#97, #99).
+- `--lambda-execute` also runs container-image functions, from the image directory or the registry given with `--lambda-function-registry` ( `WB_LAMBDA_FUNCTION_REGISTRY` ) (#97, #99).
+- `--lambda-execute` also polls SQS event source mappings (#103, #104), and runs the function for requests to its function URL, by `Host` header or at `http://<url-id>.lambda-url.<region>.localhost:<port>/` (#102, #105).
+
+### Changed
+- A guest agent given with `--lambda-agent` must be rebuilt: the guest protocol changed. The agent in the released binaries matches (#99).
+
+### Fixed
+- Repeated request headers all reach the service; only the last one did (#105).
+- `HeadObject` returns user metadata (#96, #100), STS, IAM and SSO IDs have no lowercase letters (#98, #101), and `ApproximateNumberOfMessages` counts retried SQS messages (#104).
+
+### Internal
+- Also picks up the releases of the service crates and `winterbaume-core` v0.3.4.
+
 ## v0.2.12 - 2026-12-01
 
 ### Added

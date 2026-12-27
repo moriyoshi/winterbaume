@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.3.3 - 2026-12-28
+
+### Fixed
+- `ApproximateNumberOfMessages` counts messages that were received before and are visible again; they were in none of the counts (#104).
+
+### Internal
+- Also picks up `winterbaume-core` v0.3.4.
+
 ## v0.3.2 - 2026-12-01
 
 ### Internal

@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.6.0 - 2026-12-28
+
+### Changed
+- Breaking: moves onto `winterbaume-lambda` v5.0.0 and `winterbaume-sfn` v0.3.0. The converters take `Arc<LambdaService>` and `Arc<SfnService>` in their constructors, so callers must pass services of those versions.
+
+### Fixed
+- `aws_lambda_function_url` honours `qualifier`: the URL of an alias is kept apart from the function's own (#105).
+
+### Internal
+- Also picks up the releases of the other service crates and `winterbaume-core` v0.3.4.
+
 ## v0.5.0 - 2026-12-01
 
 ### Changed

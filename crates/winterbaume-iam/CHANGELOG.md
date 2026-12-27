@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.6 - 2026-12-28
+
+### Fixed
+- Access key IDs and the IDs of users, roles, groups, policies and other entities have capital letters and digits only, as on AWS; clients that check the format refused the lowercase ones (#98, #101).
+
+### Internal
+- Also picks up `winterbaume-core` v0.3.4.
+
 ## v0.2.5 - 2026-12-01
 
 ### Internal
