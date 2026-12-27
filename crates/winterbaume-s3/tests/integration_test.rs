@@ -411,6 +411,77 @@ async fn test_head_object() {
     assert_eq!(resp.content_length, Some(11)); // "binary data" is 11 bytes
 }
 
+/// Issue #96: `HeadObject` gives the headers `GetObject` gives.
+#[tokio::test]
+async fn test_head_object_returns_the_headers_of_get_object() {
+    let client = make_s3_client().await;
+    client
+        .create_bucket()
+        .bucket("head-meta")
+        .send()
+        .await
+        .unwrap();
+    client
+        .put_bucket_versioning()
+        .bucket("head-meta")
+        .versioning_configuration(
+            aws_sdk_s3::types::VersioningConfiguration::builder()
+                .status(aws_sdk_s3::types::BucketVersioningStatus::Enabled)
+                .build(),
+        )
+        .send()
+        .await
+        .unwrap();
+    let mut versions = Vec::new();
+    for digest in ["abc", "def"] {
+        let put = client
+            .put_object()
+            .bucket("head-meta")
+            .key("k")
+            .content_type("application/json")
+            .metadata("seifert-sha256", digest)
+            .metadata("other", "x y")
+            .body(ByteStream::from_static(b"{\"a\":1}"))
+            .send()
+            .await
+            .unwrap();
+        versions.push((put.version_id.unwrap(), digest));
+    }
+
+    for (version, digest) in versions {
+        let head = client
+            .head_object()
+            .bucket("head-meta")
+            .key("k")
+            .version_id(&version)
+            .send()
+            .await
+            .unwrap();
+        let metadata = head.metadata().unwrap();
+        assert_eq!(metadata.len(), 2);
+        assert_eq!(metadata["seifert-sha256"], digest);
+        assert_eq!(metadata["other"], "x y");
+        assert_eq!(head.version_id(), Some(version.as_str()));
+        assert_eq!(head.accept_ranges(), Some("bytes"));
+
+        let get = client
+            .get_object()
+            .bucket("head-meta")
+            .key("k")
+            .version_id(&version)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(head.metadata(), get.metadata());
+        assert_eq!(head.version_id(), get.version_id());
+        assert_eq!(head.accept_ranges(), get.accept_ranges());
+        assert_eq!(head.e_tag(), get.e_tag());
+        assert_eq!(head.content_type(), get.content_type());
+        assert_eq!(head.content_length(), get.content_length());
+        assert_eq!(head.last_modified(), get.last_modified());
+    }
+}
+
 #[tokio::test]
 async fn test_delete_object() {
     let client = make_s3_client().await;
