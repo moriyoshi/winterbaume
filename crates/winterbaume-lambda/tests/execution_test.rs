@@ -61,6 +61,8 @@ struct Scripted {
     prepared: Mutex<usize>,
     refuse_runtimes: HashMap<String, StubReason>,
     substitute: Option<String>,
+    /// Answers `supports_images`.
+    images: bool,
     dropped: Arc<Mutex<usize>>,
 }
 
@@ -73,6 +75,10 @@ impl Drop for CountOnDrop {
 }
 
 impl LambdaExecutor for Scripted {
+    fn supports_images(&self) -> bool {
+        self.images
+    }
+
     fn prepare<'a>(&'a self, target: &'a FunctionTarget) -> BoxFuture<'a, Result<(), StubReason>> {
         Box::pin(async move {
             *self.prepared.lock().unwrap() += 1;
@@ -89,7 +95,10 @@ impl LambdaExecutor for Scripted {
         request: InvokeRequest,
     ) -> BoxFuture<'a, Result<InvocationOutcome, StubReason>> {
         Box::pin(async move {
-            let code = target.code.load().await.expect("the package is stored");
+            let code = match target.image {
+                Some(_) => Bytes::new(),
+                None => target.code.load().await.expect("the package is stored"),
+            };
             self.seen.lock().unwrap().push(Seen {
                 target: target.clone(),
                 request: request.clone(),
@@ -703,7 +712,7 @@ async fn functions_that_cannot_run_get_the_marked_stub() {
     invoke(&client, "fn-s3", json!({})).await;
     assert_stub(&headers, "no-code");
 
-    // Container images are not run.
+    // Container images are not run by an executor that does not support them.
     client
         .create_function()
         .function_name("fn-image")
@@ -886,4 +895,65 @@ async fn code_sha256_and_code_size_are_those_of_the_uploaded_archive() {
         Some(sha256_base64(&first).as_str())
     );
     assert_eq!(version_one.code_size(), first.len() as i64);
+}
+
+#[tokio::test]
+async fn an_executor_that_supports_images_gets_the_image_and_its_overrides() {
+    let executor = Arc::new(Scripted {
+        images: true,
+        ..Default::default()
+    });
+    let (client, headers) = executing_client(executor.clone()).await;
+    let uri = "123456789012.dkr.ecr.us-east-1.amazonaws.com/repo:latest";
+    client
+        .create_function()
+        .function_name("fn-image")
+        .package_type(PackageType::Image)
+        .role(ROLE)
+        .image_config(
+            aws_sdk_lambda::types::ImageConfig::builder()
+                .command("app.one")
+                .working_directory("/srv")
+                .build(),
+        )
+        .code(FunctionCode::builder().image_uri(uri).build())
+        .send()
+        .await
+        .unwrap();
+    invoke(&client, "fn-image", json!({})).await;
+    assert_executed(&headers);
+    client
+        .publish_version()
+        .function_name("fn-image")
+        .send()
+        .await
+        .unwrap();
+    client
+        .update_function_code()
+        .function_name("fn-image")
+        .image_uri(format!("{uri}-2"))
+        .send()
+        .await
+        .unwrap();
+    invoke(&client, "fn-image", json!({})).await;
+    client
+        .invoke()
+        .function_name("fn-image")
+        .qualifier("1")
+        .send()
+        .await
+        .unwrap();
+
+    let seen = executor.seen.lock().unwrap();
+    let image = |i: usize| seen[i].target.image.clone().unwrap();
+    assert_eq!(image(0).uri, uri);
+    assert_eq!(image(0).command, ["app.one"]);
+    assert!(image(0).entry_point.is_empty());
+    assert_eq!(image(0).working_directory.as_deref(), Some("/srv"));
+    assert_eq!(image(1).uri, format!("{uri}-2"));
+    assert_eq!(image(2), image(0), "version 1 keeps its image");
+    // The digest tells revisions of the code apart.
+    let revision = |i: usize| seen[i].target.code.sha256().to_string();
+    assert_ne!(revision(0), revision(1));
+    assert_eq!(revision(0), revision(2));
 }

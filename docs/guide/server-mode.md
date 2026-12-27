@@ -53,6 +53,7 @@ Behaviour options (all off by default):
       --s3-enforce-session-policies
                              Answer 403 AccessDenied for S3 requests signed with
                              STS credentials whose session policy does not allow them
+      --sfn-execute          Run Step Functions executions
       --lambda-execute       Run deployed function code on Invoke, in microVMs
                              (requires: lambda-vm feature, libkrun)
       --lambda-libkrun PATH  libkrun library, when the loader does not find it
@@ -66,6 +67,9 @@ Behaviour options (all off by default):
       --lambda-offline       Never pull Lambda base images
       --lambda-registry URL  Registry to pull base images from
                              default: https://public.ecr.aws
+      --lambda-function-registry URL
+                             Registry to pull container-image functions' images
+                             from, in place of the host in ImageUri
       --lambda-warm-ttl SECS Keep idle execution environments and empty
                              microVMs; default: 300
       --lambda-max-environments N
@@ -102,6 +106,7 @@ Every option has a corresponding environment variable. Variables are applied aft
 | `WB_S3_ENFORCE_BUCKET_POLICIES` | `--s3-enforce-bucket-policies` |
 | `WB_S3_ENFORCE_SESSION_POLICIES` | `--s3-enforce-session-policies` |
 | `WB_RELAX` | `--relax` (comma-separated) |
+| `WB_SFN_EXECUTE` | `--sfn-execute` |
 | `WB_LAMBDA_EXECUTE` | `--lambda-execute` |
 | `WB_LAMBDA_LIBKRUN` | `--lambda-libkrun` |
 | `WB_LAMBDA_VM_HELPER` | `--lambda-vm-helper` |
@@ -111,6 +116,7 @@ Every option has a corresponding environment variable. Variables are applied aft
 | `WB_LAMBDA_IMAGE_DIR` | `--lambda-image-dir` |
 | `WB_LAMBDA_OFFLINE` | `--lambda-offline` |
 | `WB_LAMBDA_REGISTRY` | `--lambda-registry` |
+| `WB_LAMBDA_FUNCTION_REGISTRY` | `--lambda-function-registry` |
 | `WB_LAMBDA_WARM_TTL` | `--lambda-warm-ttl` |
 | `WB_LAMBDA_MAX_ENVIRONMENTS` | `--lambda-max-environments` |
 | `WB_LAMBDA_MAX_ENVIRONMENTS_PER_FUNCTION` | `--lambda-max-environments-per-function` |
@@ -152,6 +158,10 @@ enforce_bucket_policies = true
 # Optional: limit STS credentials to their session policy
 enforce_session_policies = true
 
+[sfn]
+# Optional: run Step Functions executions
+execute = true
+
 [lambda]
 # Optional: run deployed function code on Invoke, in microVMs
 execute         = true
@@ -162,6 +172,7 @@ image_cache_dir = "/var/cache/winterbaume/lambda"
 # image_dir            = "/srv/lambda-images"
 # offline              = false
 # registry             = "https://public.ecr.aws"
+# function_registry    = "http://localhost:5000"
 # warm_ttl_secs                 = 300
 # max_environments              = 8
 # max_environments_per_function = 4
@@ -353,6 +364,24 @@ Enables `--s3-enforce-session-policies` / `WB_S3_ENFORCE_SESSION_POLICIES` / `[s
 
 In library mode, give the S3 service a `winterbaume_s3::SessionPolicyLookup`: `S3Service::new().with_session_policy_enforcement(lookup)`. `StsService::session_policy` answers the lookup for credentials an `StsService` issued.
 
+### `--sfn-execute` — Step Functions execution
+
+Enables `--sfn-execute` / `WB_SFN_EXECUTE` / `[sfn] execute`. `StartExecution` and `StartSyncExecution` run the state machine's definition, in JSONata and JSONPath. Without it, executions stay `RUNNING` and nothing runs.
+
+```sh
+./winterbaume-server --sfn-execute --lambda-execute
+```
+
+- All eight state types run, with `Retry`, `Catch`, variables, intrinsic functions, inline `Map` and timeouts. Time is real: a `Wait` of an hour takes an hour.
+- Tasks can invoke Lambda functions, by `arn:aws:states:::lambda:invoke`, `lambda:invoke.waitForTaskToken` or the function's ARN. The functions, ZIP packages or container images, must run too, so `--lambda-execute` is needed as well: a Task whose function answers with [the stub](#--lambda-execute--lambda-function-execution) fails with `States.TaskFailed` and the stub's reason.
+- A Task with any other resource, such as `ecs:runTask.sync` or `sqs:sendMessage`, fails with `States.TaskFailed`. A distributed `Map`, and a `Map` with `ItemReader`, `ItemBatcher`, `ResultWriter` or a tolerated failure threshold, fails with `States.Runtime`.
+- `SendTaskSuccess`, `SendTaskFailure` and `SendTaskHeartbeat` reach the waiting Task; `StopExecution` ends the execution at once, but a function that is running runs on.
+- `GetExecutionHistory` gives the events that happened, up to AWS's limit of 25,000, at which the execution fails.
+- `RedriveExecution` answers `ExecutionNotRedrivable`; `TestState` is still a stub.
+- Executions live in memory only. They are not part of state snapshots.
+
+In library mode, use `SfnService::new().with_execution(services)` with a `winterbaume_core::DispatcherHandle`, and connect it to `MockAws::dispatcher()` once the mock environment is built.
+
 ### `--lambda-execute` — Lambda function execution
 
 Enables `--lambda-execute` / `WB_LAMBDA_EXECUTE` / `[lambda] execute`. `Invoke` runs the deployed package on the stock AWS Lambda base image of the function's runtime (`public.ecr.aws/lambda/nodejs:22`, `.../python:3.13`, `.../provided:al2023`, ...), in a container inside a [libkrun](https://github.com/containers/libkrun) microVM, and returns its result. The image's own runtime interface client runs the handler, so handler loading, the `context` object and the error documents (`Runtime.ImportModuleError`, `Runtime.HandlerNotFound`, ...) are those of AWS. The function's environment variables, `MemorySize` and `Timeout` apply, and errors are reported as AWS does (`X-Amz-Function-Error`, `LogType: Tail`).
@@ -376,7 +405,7 @@ Requirements:
 
 How functions run:
 
-- **Supported functions.** Any runtime AWS publishes a base image for, with a ZIP package uploaded inline (`ZipFile`). As on AWS, `CreateFunction` and `UpdateFunctionConfiguration` refuse a `Runtime` outside the API's list, and a retired one once AWS blocks it: `nodejs`, for one, is Node.js 0.10, blocked since 2016; use a versioned identifier such as `nodejs22.x`.
+- **Supported functions.** Any runtime AWS publishes a base image for, with a ZIP package uploaded inline (`ZipFile`), and [container image functions](#container-image-functions). As on AWS, `CreateFunction` and `UpdateFunctionConfiguration` refuse a `Runtime` outside the API's list, and a retired one once AWS blocks it: `nodejs`, for one, is Node.js 0.10, blocked since 2016; use a versioned identifier such as `nodejs22.x`.
 - **Execution environments.** Each is a container in a microVM that hosts several, of any functions: a VM is started when no running one has room for the function's `MemorySize`, and one left empty for `--lambda-warm-ttl` seconds is stopped. A function larger than `--lambda-vm-memory` gets a VM of its own. A warm environment therefore costs its processes and memory, not a VM.
 - **Root file system.** The function sees the base image, read-only, with its package at `/var/task`. `/tmp` is a writable 512 MB tmpfs (Lambda's default ephemeral storage, whatever `EphemeralStorage` says); it counts against the function's memory.
 - **Memory and CPU.** A cgroup limits each environment to its `MemorySize`, and its CPU time to one CPU per 1769 MB (at least one), as Lambda allocates CPU. `/proc/meminfo` and the number of CPUs show the VM's, not the function's; runtimes that size themselves from the cgroup (Node.js, Java, .NET) see the function's limits.
@@ -394,7 +423,29 @@ How functions run:
   Unlike AWS, nothing is written to CloudWatch Logs: functions get `AWS_LAMBDA_LOG_GROUP_NAME` (`/aws/lambda/<name>`, or the configured log group), but the log group holds no events, so `GetLogEvents` and `FilterLogEvents` find nothing.
 - **Invocation types.** `InvocationType: Event` returns 202 and runs the function once in the background, without retries or destinations. `DryRun` returns 204.
 - **Architecture.** A function whose `Architectures` differs from the host's is not run: libkrun cannot emulate another instruction set. The `lambda-run-on-host-architecture` relaxation runs such functions on the host's architecture instead.
-- **Not run.** Container image functions (`PackageType: Image`), functions with layers, packages referenced by `S3Bucket` / `S3Key`, and `InvokeWithResponseStream`. Function URLs and event source mappings do not invoke functions yet.
+- **Not run.** Functions with layers, packages referenced by `S3Bucket` / `S3Key`, and `InvokeWithResponseStream`. Function URLs and event source mappings do not invoke functions yet.
+
+#### Container image functions
+
+A function with `PackageType: Image` runs on its own image. The registry in `ImageUri`, normally a private ECR registry, is **never contacted**, and winterbaume's own ECR holds manifests but no layers, so say where the images are:
+
+- `--lambda-image-dir DIR`: an OCI image layout (or an unpacked `rootfs/` with the image's `config.json`) at `DIR/functions/<repository>/<tag>/<arch>/`, with `<arch>` `arm64` or `x86_64`. For an `ImageUri` with a digest, `<tag>` is `sha256-<hex>`. Docker 25 and later write such a layout:
+  ```sh
+  mkdir -p images/functions/team/app/v1/arm64
+  docker save team/app:v1 | tar -x -C images/functions/team/app/v1/arm64
+  ```
+- `--lambda-function-registry URL`: a registry that takes the place of the host in every `ImageUri`, for example a local `registry:2`. It is asked without credentials.
+  ```sh
+  docker push localhost:5000/team/app:v1
+  ./winterbaume-server --lambda-execute --lambda-function-registry http://localhost:5000
+  ```
+
+The directory is looked at first. Either way `123456789012.dkr.ecr.us-east-1.amazonaws.com/team/app:v1` is `team/app:v1`.
+
+- The image must contain a [runtime interface client](https://docs.aws.amazon.com/lambda/latest/dg/images-create.html#images-ric), as AWS's base images do.
+- The process is the image's `ENTRYPOINT` and `CMD`, in its `WORKDIR`; `ImageConfig` overrides each separately. `USER` is ignored.
+- A tag is looked up on the first invocation after `CreateFunction` or `UpdateFunctionCode`. After pushing a new image to the same tag, call `UpdateFunctionCode`, as on AWS.
+- `Architectures` must match the image and the host. It defaults to `x86_64`, so set `arm64` on an arm64 host.
 
 Every `Invoke` response says whether the code ran, in the `x-winterbaume-lambda-execution` header: `executed`, or `stub` for the placeholder `{}` payload. The header is present whether or not execution is enabled, so a test can tell a placeholder from a handler that returned an empty object.
 
@@ -407,15 +458,15 @@ A stub also carries `x-winterbaume-lambda-stub-reason`, one of:
 | `invalid-package` | the ZIP cannot be unpacked |
 | `unsupported-runtime` | a runtime the executor does not know |
 | `deprecated-runtime` | a runtime without a published image |
-| `image-function-unsupported` | a container image function |
+| `image-function-unsupported` | a container image function, with an executor that does not run them |
 | `layers-unsupported` | a function with layers |
-| `architecture-unsupported` | another architecture than the host's |
-| `image-unavailable` | the base image cannot be pulled or found |
+| `architecture-unsupported` | another architecture than the host's, or a container image built for one |
+| `image-unavailable` | the base image, or the function's own, cannot be pulled or found |
 | `image-cache-unusable` | the cache directory cannot be used |
 | `vm-helper-not-found` | the VM helper program is missing |
 | `vm-agent-not-found` | the guest agent is missing |
 | `libkrun-unavailable` | libkrun cannot be loaded |
-| `vm-unavailable` | no usable hypervisor, or the VM could not start the environment |
+| `vm-unavailable` | no usable hypervisor, or the VM could not start the environment (for a container image, also an entry point or working directory that does not exist) |
 | `response-stream-unsupported` | `InvokeWithResponseStream` |
 
 In library mode, give the Lambda service an executor: `LambdaService::new().with_code_execution(Arc::new(KrunExecutor::new(KrunExecutorConfig::new())))`, from the `winterbaume-lambda-vm` crate. A test program then needs a VM helper: either the `winterbaume-lambda-vm-helper` binary, found next to the executable, on `PATH` or through `WB_LAMBDA_VM_HELPER`, or its own binary calling `winterbaume_lambda_vm::helper::helper_main()`. It also needs the guest agent, given with `KrunExecutorConfig::with_agent` or `WB_LAMBDA_VM_AGENT`.

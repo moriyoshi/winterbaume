@@ -59,6 +59,8 @@ pub struct ExecutionTarget {
     /// Whether a deployment package is stored under `code_sha256`.
     pub has_code: bool,
     pub package_type: String,
+    /// The container image of a `PackageType: Image` function.
+    pub image: Option<crate::execution::FunctionImage>,
     pub architecture: String,
     pub layers: Vec<String>,
     pub log_group: String,
@@ -452,6 +454,7 @@ impl LambdaState {
             code_sha256: func.code_sha256.clone(),
             has_code: false,
             package_type: func.settings.effective_package_type().to_string(),
+            image: func.settings.function_image(),
             architecture: func
                 .settings
                 .effective_architectures()
@@ -470,6 +473,7 @@ impl LambdaState {
             target.code_sha256 = published.code_sha256.clone();
             let settings = &published.settings;
             target.package_type = settings.effective_package_type().to_string();
+            target.image = settings.function_image();
             if let Some(arch) = settings.effective_architectures().into_iter().next() {
                 target.architecture = arch;
             }

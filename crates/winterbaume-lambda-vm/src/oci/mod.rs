@@ -1,9 +1,9 @@
 //! Fetching and unpacking OCI images, to obtain the stock AWS Lambda base
-//! images: `oci-client` pulls them, `oci-spec` reads image layouts and
+//! images and functions' own container images: `oci-client` pulls them, `oci-spec` reads image layouts and
 //! configurations, and `ocirender` merges their layers.
 
 mod layout;
-mod registry;
+pub(crate) mod registry;
 mod unpack;
 
 pub use layout::OciLayout;
@@ -17,6 +17,56 @@ use serde::{Deserialize, Serialize};
 pub struct ImageRef {
     pub repository: String,
     pub tag: String,
+    /// `sha256:<hex>`, which takes the place of the tag.
+    pub digest: Option<String>,
+}
+
+impl ImageRef {
+    /// The repository and the tag or digest of an `ImageUri` such as
+    /// `123456789012.dkr.ecr.us-east-1.amazonaws.com/team/app:v1`.  The
+    /// registry's host is dropped: images never come from there.
+    pub fn from_image_uri(uri: &str) -> Result<Self, OciError> {
+        let invalid = |why: String| OciError::Invalid(format!("image URI {uri:?}: {why}"));
+        let has_host = uri.split_once('/').is_some_and(|(first, _)| {
+            first == "localhost" || first.contains('.') || first.contains(':')
+        });
+        // Without a host the parser would assume Docker Hub, and its
+        // `library/` prefix.
+        let full = if has_host {
+            uri.to_string()
+        } else {
+            format!("localhost/{uri}")
+        };
+        let parsed: oci_client::Reference = full
+            .parse()
+            .map_err(|e: oci_client::ParseError| invalid(e.to_string()))?;
+        let digest = parsed.digest().map(str::to_string);
+        if let Some(digest) = &digest {
+            layout::digest_hex(digest)?;
+        }
+        Ok(Self {
+            repository: parsed.repository().to_string(),
+            tag: parsed.tag().unwrap_or("latest").to_string(),
+            digest,
+        })
+    }
+
+    /// The tag or digest as one path component.
+    pub fn version_dir_name(&self) -> String {
+        match &self.digest {
+            Some(digest) => digest.replace(':', "-"),
+            None => self.tag.clone(),
+        }
+    }
+}
+
+impl std::fmt::Display for ImageRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.digest {
+            Some(digest) => write!(f, "{}@{digest}", self.repository),
+            None => write!(f, "{}:{}", self.repository, self.tag),
+        }
+    }
 }
 
 /// The CPU architecture of an image, in OCI platform terms.
@@ -94,6 +144,9 @@ pub struct ImageConfig {
     pub entrypoint: Vec<String>,
     #[serde(default)]
     pub cmd: Vec<String>,
+    /// The architecture the image says it was built for, in OCI terms.
+    #[serde(default)]
+    pub architecture: Option<String>,
 }
 
 impl ImageConfig {
@@ -104,6 +157,8 @@ impl ImageConfig {
         struct Document {
             #[serde(default)]
             config: Option<oci_spec::image::Config>,
+            #[serde(default)]
+            architecture: Option<String>,
         }
         let document: Document = serde_json::from_slice(blob)
             .map_err(|e| OciError::Invalid(format!("image configuration: {e}")))?;
@@ -113,6 +168,7 @@ impl ImageConfig {
             working_dir: config.working_dir().clone().filter(|w| !w.is_empty()),
             entrypoint: config.entrypoint().clone().unwrap_or_default(),
             cmd: config.cmd().clone().unwrap_or_default(),
+            architecture: document.architecture.filter(|a| !a.is_empty()),
         })
     }
 
@@ -135,4 +191,48 @@ pub enum OciError {
     Invalid(String),
     #[error("i/o error: {0}")]
     Io(#[from] std::io::Error),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_uris_lose_their_registry() {
+        let hex = "ab".repeat(32);
+        let parse = |uri: &str| {
+            let image = ImageRef::from_image_uri(uri).unwrap();
+            (image.to_string(), image.version_dir_name())
+        };
+        let host = "123456789012.dkr.ecr.eu-west-1.amazonaws.com";
+        assert_eq!(
+            parse(&format!("{host}/team/app:v1.2")),
+            ("team/app:v1.2".into(), "v1.2".into())
+        );
+        assert_eq!(parse(&format!("{host}/app")).0, "app:latest");
+        assert_eq!(parse("localhost:5000/app:x").0, "app:x");
+        assert_eq!(parse("app:x").0, "app:x");
+        assert_eq!(parse("team/app:x").0, "team/app:x");
+        for uri in [
+            format!("{host}/app@sha256:{hex}"),
+            format!("{host}/app:v1@sha256:{hex}"),
+        ] {
+            assert_eq!(
+                parse(&uri),
+                (format!("app@sha256:{hex}"), format!("sha256-{hex}"))
+            );
+        }
+        for bad in [
+            "",
+            "host.example/",
+            "host.example/../../etc:x",
+            "host.example/a/../b:x",
+            "host.example/app:../x",
+            "host.example/app:..",
+            "host.example/app@sha256:../x",
+            "host.example/App:x",
+        ] {
+            assert!(ImageRef::from_image_uri(bad).is_err(), "{bad}");
+        }
+    }
 }

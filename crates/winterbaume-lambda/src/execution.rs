@@ -2,8 +2,8 @@
 //!
 //! By default `Invoke` never runs anything: it answers with a fixed `{}`
 //! payload.  [`LambdaService::with_code_execution`] plugs in a
-//! [`LambdaExecutor`], which runs ZIP-packaged functions and returns what
-//! they produced.  This crate defines the contract and the pieces every
+//! [`LambdaExecutor`], which runs ZIP-packaged functions, and container
+//! images if it can, and returns what they produced.  This crate defines the contract and the pieces every
 //! executor shares ( the reserved environment, the log framing, the ZIP
 //! unpacker ); the executor that ships with winterbaume, which boots the
 //! stock AWS Lambda base images in microVMs, lives in the
@@ -66,7 +66,8 @@ pub enum StubReason {
     NoCode,
     /// The stored package cannot be unpacked.
     InvalidPackage,
-    /// `PackageType: Image` functions are not run.
+    /// The executor does not run `PackageType: Image` functions ( see
+    /// [`LambdaExecutor::supports_images`] ).
     ImageFunctionUnsupported,
     /// The function uses layers, whose content is not stored.
     LayersUnsupported,
@@ -81,7 +82,8 @@ pub enum StubReason {
     /// Hardware virtualisation is not available ( no `/dev/kvm` access, or
     /// no Hypervisor.framework entitlement ).
     VmUnavailable,
-    /// The base image for the runtime cannot be obtained.
+    /// The base image for the runtime, or the function's own image, cannot
+    /// be obtained.
     ImageUnavailable,
     /// The image cache directory cannot be used.
     ImageCacheUnusable,
@@ -192,6 +194,30 @@ fn sha256_hex(sha256: &str) -> String {
     raw.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// The container image of a `PackageType: Image` function version.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct FunctionImage {
+    /// `Code.ImageUri`.
+    pub uri: String,
+    /// `ImageConfig.EntryPoint`; empty when the image's own applies.
+    pub entry_point: Vec<String>,
+    /// `ImageConfig.Command`; empty when the image's own applies.
+    pub command: Vec<String>,
+    /// `ImageConfig.WorkingDirectory`; `None` when the image's own applies.
+    pub working_directory: Option<String>,
+}
+
+impl FunctionImage {
+    /// The image at `uri`, with its own settings.
+    pub fn new(uri: impl Into<String>) -> Self {
+        Self {
+            uri: uri.into(),
+            ..Default::default()
+        }
+    }
+}
+
 /// One function version, with everything needed to run it, cloned out of
 /// the service state so that no lock is held while it runs.
 #[derive(Debug, Clone)]
@@ -215,6 +241,12 @@ pub struct FunctionTarget {
     pub architecture: String,
     /// The logging configuration's log group.
     pub log_group: String,
+    /// The function's own container image.  `Some` only for an executor
+    /// that [supports images](LambdaExecutor::supports_images).
+    pub image: Option<FunctionImage>,
+    /// The deployment package.  A container-image function has none to load;
+    /// the digest then changes with every `CreateFunction` and
+    /// `UpdateFunctionCode`, the only times Lambda resolves an image's tag.
     pub code: CodeSource,
 }
 
@@ -234,6 +266,7 @@ impl FunctionTarget {
             environment: BTreeMap::new(),
             architecture: crate::types::DEFAULT_ARCHITECTURE.to_string(),
             log_group: format!("/aws/lambda/{function_name}"),
+            image: None,
             code,
         }
     }
@@ -331,9 +364,16 @@ impl InvocationOutcome {
 /// Runs deployed function code for a [`LambdaService`](crate::LambdaService).
 ///
 /// The service validates the request, rejects what no executor can run (
-/// container images, functions with layers, versions without a stored
-/// package ) and releases its state lock before calling the executor.
+/// functions with layers, versions without a stored package ) and container
+/// images unless [`supports_images`](Self::supports_images), and releases its state lock before calling the executor.
 pub trait LambdaExecutor: Send + Sync + 'static {
+    /// Whether this executor runs `PackageType: Image` functions, whose
+    /// targets have [`FunctionTarget::image`] set and no package.  Otherwise
+    /// they are answered with the `image-function-unsupported` stub.
+    fn supports_images(&self) -> bool {
+        false
+    }
+
     /// Make `target` runnable, or say why it cannot be run.
     ///
     /// Called before every invocation, and before `Event` invocations are
@@ -371,6 +411,10 @@ pub trait LambdaExecutor: Send + Sync + 'static {
 /// AWS SDK inside the function does not go looking for an instance
 /// profile ), `extra` ( executor configuration, such as `AWS_ENDPOINT_URL` ),
 /// the function's own variables, and the variables Lambda reserves.
+///
+/// Those that describe a managed runtime ( `_HANDLER`, `AWS_EXECUTION_ENV`,
+/// `LAMBDA_TASK_ROOT`, `LAMBDA_RUNTIME_DIR` ) are left to a container-image
+/// function's image: AWS's base images set them.
 pub fn function_environment(
     target: &FunctionTarget,
     extra: &BTreeMap<String, String>,
@@ -402,13 +446,15 @@ pub fn function_environment(
     set("AWS_LAMBDA_INITIALIZATION_TYPE", "on-demand");
     set("AWS_LAMBDA_LOG_GROUP_NAME", &target.log_group);
     set("AWS_LAMBDA_LOG_STREAM_NAME", log_stream);
-    set(
-        "AWS_EXECUTION_ENV",
-        &format!("AWS_Lambda_{}", target.runtime),
-    );
-    set("_HANDLER", &target.handler);
-    set("LAMBDA_TASK_ROOT", "/var/task");
-    set("LAMBDA_RUNTIME_DIR", "/var/runtime");
+    if target.image.is_none() {
+        set(
+            "AWS_EXECUTION_ENV",
+            &format!("AWS_Lambda_{}", target.runtime),
+        );
+        set("_HANDLER", &target.handler);
+        set("LAMBDA_TASK_ROOT", "/var/task");
+        set("LAMBDA_RUNTIME_DIR", "/var/runtime");
+    }
     env
 }
 
@@ -714,6 +760,14 @@ mod tests {
         assert_eq!(env["_HANDLER"], "index.handler");
         assert_eq!(env["AWS_LAMBDA_LOG_STREAM_NAME"], "stream");
         assert_eq!(env["AWS_EXECUTION_ENV"], "AWS_Lambda_nodejs22.x");
+
+        // An image brings its own handler and runtime.
+        target.image = Some(FunctionImage::new("repo:tag"));
+        let env = function_environment(&target, &extra, "stream");
+        for key in ["_HANDLER", "AWS_EXECUTION_ENV", "LAMBDA_TASK_ROOT"] {
+            assert!(!env.contains_key(key), "{key}");
+        }
+        assert_eq!(env["AWS_LAMBDA_FUNCTION_NAME"], "f");
     }
 
     #[tokio::test]

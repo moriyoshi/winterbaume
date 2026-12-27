@@ -13,7 +13,7 @@ pub mod views;
 #[cfg(feature = "smithy-mocks")]
 pub use aws_smithy_mocks;
 pub use blob_store::{BlobStore, BlobStoreMap};
-pub use dispatch::RequestDispatcher;
+pub use dispatch::{DispatcherHandle, RequestDispatcher};
 pub use mock_aws::MockAws;
 pub use mock_client::MockAwsClient;
 pub use protocol::{

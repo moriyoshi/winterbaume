@@ -9,6 +9,13 @@
 //! sees is therefore what it sees on AWS: the same files, the same runtime,
 //! the same error documents.
 //!
+//! A container-image function ( `PackageType: Image` ) runs on its own image
+//! instead, started as its `ENTRYPOINT`, `CMD` and `WORKDIR`, or the
+//! function's `ImageConfig`, say.  Images come from
+//! [`KrunExecutorConfig::with_image_dir`] or
+//! [`KrunExecutorConfig::with_function_registry`]; the registry named in
+//! `ImageUri` is never contacted.
+//!
 //! Environments are containers in shared microVMs: a guest agent in each VM
 //! runs them with youki's `libcontainer`, each in namespaces of its own,
 //! limited by a cgroup to its function's `MemorySize`.  One VM hosts the
@@ -34,7 +41,7 @@
 //!
 //! # Isolation
 //!
-//! A function cannot see the host file system: its root is the base image,
+//! A function cannot see the host file system: its root is the image,
 //! read-only, with a private writable `/tmp`.  Environments sharing a VM
 //! share its kernel but not their files, processes or network: each has its
 //! own namespaces.  A function has no network either: it reaches the Lambda

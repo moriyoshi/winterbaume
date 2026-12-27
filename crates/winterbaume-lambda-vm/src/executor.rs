@@ -7,16 +7,18 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use tokio::sync::OnceCell;
-use winterbaume_lambda::execution::{BoxFuture, function_environment, log_stream_name};
+use winterbaume_lambda::execution::{
+    BoxFuture, frame_log, function_environment, log_stream_name, runtime_error,
+};
 use winterbaume_lambda::{
-    FunctionTarget, InvocationOutcome, InvokeRequest, LambdaExecutor, StubReason,
+    FunctionImage, FunctionTarget, InvocationOutcome, InvokeRequest, LambdaExecutor, StubReason,
 };
 
 use crate::cache::{BaseImage, ImageCache};
 use crate::config::{ArchMismatch, HelperCommand, KrunExecutorConfig};
 use crate::guest::EnvSpec;
 use crate::instance::{Call, Instance};
-use crate::oci::Arch;
+use crate::oci::{Arch, ImageConfig};
 use crate::pool::{Pool, PoolKey};
 use crate::proto::{HelperStatus, VmSpec, bootstrap_command};
 use crate::runtimes;
@@ -27,9 +29,11 @@ const MIB_PER_VCPU: u32 = 1769;
 const MAX_VCPUS: u32 = 6;
 /// Size of `/tmp`: Lambda's default ephemeral storage.
 const TMP_MIB: u32 = 512;
+/// `PATH` for an image that sets none.
+const DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
-/// Runs Lambda functions in libkrun microVMs booted from the stock AWS
-/// Lambda base images.
+/// Runs Lambda functions in libkrun microVMs, on the stock AWS Lambda base
+/// images or on their own container images.
 ///
 /// Each execution environment is a container in a microVM that hosts
 /// several, of any functions: the VM's agent runs it on its function's base
@@ -68,9 +72,11 @@ pub struct KrunExecutor {
 struct Prepared {
     cache: Arc<ImageCache>,
     base: Arc<BaseImage>,
-    /// The unpacked deployment package.
-    code: PathBuf,
-    bootstrap: Vec<&'static str>,
+    /// The unpacked deployment package; `None` when the image has the code.
+    code: Option<PathBuf>,
+    /// The runtime process, and its working directory.
+    args: Vec<String>,
+    cwd: String,
     substituted: Option<String>,
 }
 
@@ -190,7 +196,13 @@ impl KrunExecutor {
                     return Err(StubReason::ImageCacheUnusable);
                 };
                 let registry = (!self.config.offline).then_some(self.config.registry.as_str());
-                ImageCache::open(&dir, registry, self.config.image_dir.as_deref()).map(Arc::new)
+                let function_registry = self
+                    .config
+                    .function_registry
+                    .as_deref()
+                    .filter(|_| !self.config.offline);
+                ImageCache::open(&dir, registry, self.config.image_dir.as_deref())
+                    .map(|cache| Arc::new(cache.with_function_registry(function_registry)))
             })
             .clone()
     }
@@ -205,7 +217,10 @@ impl KrunExecutor {
             );
             return Err(StubReason::VmAgentNotFound);
         }
-        let image = runtimes::image_for(&target.runtime)?;
+        let runtime_image = match &target.image {
+            Some(_) => None,
+            None => Some(runtimes::image_for(&target.runtime)?),
+        };
         let wanted = Arch::from_lambda_name(&target.architecture)
             .ok_or(StubReason::ArchitectureUnsupported)?;
         let host = Arch::host().ok_or(StubReason::VmUnavailable)?;
@@ -220,13 +235,31 @@ impl KrunExecutor {
             }
         };
         let cache = self.cache()?;
-        let base = cache.base_image(&target.runtime, &image, host).await?;
-        let code = cache.code_dir(&target.code).await?;
+        let (base, code, args, cwd) = match (&target.image, runtime_image) {
+            (Some(image), _) => {
+                let base = cache
+                    .function_image(&image.uri, target.code.sha256(), host)
+                    .await?;
+                let (args, cwd) = image_process(&base.config, image);
+                (base, None, args, cwd)
+            }
+            (None, Some(image)) => {
+                let base = cache.base_image(&target.runtime, &image, host).await?;
+                let code = cache.code_dir(&target.code).await?;
+                let workdir = base.config.working_dir.as_deref().unwrap_or("/var/task");
+                let bootstrap: Vec<String> =
+                    image.bootstrap.iter().map(|b| b.to_string()).collect();
+                let args = bootstrap_command(&bootstrap, workdir);
+                (base, Some(code), args, "/".to_string())
+            }
+            (None, None) => return Err(StubReason::UnsupportedRuntime),
+        };
         Ok(Prepared {
             cache,
             base,
             code,
-            bootstrap: image.bootstrap,
+            args,
+            cwd,
             substituted,
         })
     }
@@ -277,6 +310,9 @@ impl KrunExecutor {
             .env_pairs()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect();
+        // The agent needs one to start anything; this is Docker's.
+        env.entry("PATH".to_string())
+            .or_insert_with(|| DEFAULT_PATH.to_string());
         let log_stream = log_stream_name(&target.function_version);
         env.extend(function_environment(target, &self.config.env, &log_stream));
         let cpus = std::thread::available_parallelism()
@@ -292,13 +328,6 @@ impl KrunExecutor {
                 StubReason::ImageCacheUnusable
             })
         };
-        let workdir = prepared
-            .base
-            .config
-            .working_dir
-            .clone()
-            .unwrap_or_else(|| "/var/task".to_string());
-        let bootstrap: Vec<String> = prepared.bootstrap.iter().map(|b| b.to_string()).collect();
         let wants_aws = self
             .config
             .aws_endpoint
@@ -309,8 +338,9 @@ impl KrunExecutor {
                 // Assigned by the VM.
                 id: String::new(),
                 rootfs: guest_path(&prepared.base.rootfs)?,
-                code: guest_path(&prepared.code)?,
-                args: bootstrap_command(&bootstrap, &workdir),
+                code: prepared.code.as_deref().map(guest_path).transpose()?,
+                args: prepared.args.clone(),
+                cwd: prepared.cwd.clone(),
                 env: env.into_iter().collect(),
                 memory_mib: target.memory_size,
                 vcpus,
@@ -331,6 +361,21 @@ impl KrunExecutor {
         let prepared = self.resolve(&target).await?;
         if self.helper.is_none() {
             return Err(StubReason::VmHelperNotFound);
+        }
+        if prepared.args.is_empty() {
+            let error = runtime_error(
+                &request.request_id,
+                "Runtime.InvalidEntrypoint",
+                "the image has no entry point and no command",
+            );
+            let log = frame_log(
+                &request.request_id,
+                &target.function_version,
+                b"",
+                Duration::ZERO,
+                target.memory_size,
+            );
+            return Ok(InvocationOutcome::unhandled(error, log));
         }
         let vms = self.vms(&prepared.cache);
         let (spec, wants_aws) = self.env_spec(&target, &prepared)?;
@@ -374,6 +419,10 @@ impl KrunExecutor {
 }
 
 impl LambdaExecutor for KrunExecutor {
+    fn supports_images(&self) -> bool {
+        true
+    }
+
     fn prepare<'a>(&'a self, target: &'a FunctionTarget) -> BoxFuture<'a, Result<(), StubReason>> {
         Box::pin(async move { self.resolve(target).await.map(|_| ()) })
     }
@@ -392,6 +441,31 @@ impl LambdaExecutor for KrunExecutor {
     }
 }
 
+/// The process of a container-image function and its working directory: the
+/// image's `ENTRYPOINT`, `CMD` and `WORKDIR`, each replaced by its override in
+/// the function's `ImageConfig` if there is one.
+fn image_process(config: &ImageConfig, image: &FunctionImage) -> (Vec<String>, String) {
+    fn or<'a>(own: &'a [String], theirs: &'a [String]) -> &'a [String] {
+        if own.is_empty() { theirs } else { own }
+    }
+    let args = [
+        or(&image.entry_point, &config.entrypoint),
+        or(&image.command, &config.cmd),
+    ]
+    .concat();
+    let cwd = image
+        .working_directory
+        .as_deref()
+        .or(config.working_dir.as_deref())
+        .unwrap_or("/");
+    let cwd = if cwd.starts_with('/') {
+        cwd.to_string()
+    } else {
+        format!("/{cwd}")
+    };
+    (args, cwd)
+}
+
 /// Everything an environment is started with, except what differs between
 /// environments of one function: its id, ports and log stream name.
 fn fingerprint(spec: &EnvSpec, aws_endpoint: bool) -> u64 {
@@ -400,6 +474,7 @@ fn fingerprint(spec: &EnvSpec, aws_endpoint: bool) -> u64 {
     spec.rootfs.hash(&mut hasher);
     spec.code.hash(&mut hasher);
     spec.args.hash(&mut hasher);
+    spec.cwd.hash(&mut hasher);
     spec.memory_mib.hash(&mut hasher);
     spec.vcpus.hash(&mut hasher);
     spec.tmp_mib.hash(&mut hasher);
@@ -471,5 +546,44 @@ async fn probe_helper(helper: &HelperCommand, libkrun: Option<PathBuf>) -> Resul
             );
             Err(StubReason::VmHelperNotFound)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_configuration_overrides_the_image_setting_by_setting() {
+        let strings = |s: &[&str]| s.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let config = ImageConfig {
+            entrypoint: strings(&["/entry", "-x"]),
+            cmd: strings(&["app.handler"]),
+            working_dir: Some("/var/task".to_string()),
+            ..Default::default()
+        };
+        let mut image = FunctionImage::new("app:v1");
+        assert_eq!(
+            image_process(&config, &image),
+            (
+                strings(&["/entry", "-x", "app.handler"]),
+                "/var/task".into()
+            )
+        );
+        image.command = strings(&["other.handler"]);
+        image.working_directory = Some("srv".to_string());
+        assert_eq!(
+            image_process(&config, &image),
+            (strings(&["/entry", "-x", "other.handler"]), "/srv".into())
+        );
+        image.entry_point = strings(&["/bin/other"]);
+        assert_eq!(
+            image_process(&config, &image).0,
+            ["/bin/other", "other.handler"]
+        );
+        assert_eq!(
+            image_process(&ImageConfig::default(), &FunctionImage::new("app:v1")),
+            (Vec::new(), "/".to_string())
+        );
     }
 }

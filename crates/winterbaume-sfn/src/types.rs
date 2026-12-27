@@ -1,4 +1,7 @@
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 
 /// Logging configuration for a state machine.
 #[derive(Debug, Clone)]
@@ -77,6 +80,9 @@ pub struct Execution {
     pub stop_date: Option<DateTime<Utc>>,
     pub input: Option<String>,
     pub output: Option<String>,
+    /// The Error Name of an execution that failed or was stopped.
+    pub error: Option<String>,
+    pub cause: Option<String>,
     pub state_machine_arn: String,
 }
 
@@ -159,6 +165,46 @@ pub struct HistoryEvent {
     pub event_type: String,
     pub timestamp: DateTime<Utc>,
     pub previous_event_id: Option<i64>,
+    pub details: EventDetails,
+}
+
+/// What a history event says besides its type; which fields are set depends
+/// on the type.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EventDetails {
+    /// The name of the state.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role_arn: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resource: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resource_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timeout_in_seconds: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heartbeat_in_seconds: Option<i64>,
+    /// Variables assigned on leaving a state, as JSON texts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assigned_variables: Option<HashMap<String, String>>,
+    /// How many items a `Map` has.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub length: Option<i32>,
+    /// Which iteration of a `Map` it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub index: Option<i32>,
 }
 
 /// A task token entry for callback-based tasks.

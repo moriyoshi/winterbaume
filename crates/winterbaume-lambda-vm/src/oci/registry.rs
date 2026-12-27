@@ -141,11 +141,11 @@ impl RegistryClient {
     }
 
     fn reference(&self, image: &ImageRef) -> Reference {
-        Reference::with_tag(
-            self.registry.clone(),
-            image.repository.clone(),
-            image.tag.clone(),
-        )
+        let (registry, repository) = (self.registry.clone(), image.repository.clone());
+        match &image.digest {
+            Some(digest) => Reference::with_digest(registry, repository, digest.clone()),
+            None => Reference::with_tag(registry, repository, image.tag.clone()),
+        }
     }
 
     /// Run `operation` ( which authenticates first ) with retries.  A
@@ -274,7 +274,7 @@ impl RegistryClient {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::oci::ImageConfig;
     use crate::oci::layout::sha256_digest;
@@ -316,16 +316,16 @@ mod tests {
         encoder.finish().unwrap()
     }
 
-    struct Fixture {
-        base: String,
-        arm_manifest: String,
+    pub(crate) struct Fixture {
+        pub(crate) base: String,
+        pub(crate) arm_manifest: String,
         config: String,
         layer: String,
         layer_bytes: Vec<u8>,
         tampered: String,
     }
 
-    async fn start() -> Fixture {
+    pub(crate) async fn start() -> Fixture {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
 
@@ -506,6 +506,7 @@ mod tests {
         ImageRef {
             repository: "lambda/nodejs".to_string(),
             tag: tag.to_string(),
+            digest: None,
         }
     }
 
@@ -519,6 +520,14 @@ mod tests {
         assert_eq!(resolved.layers.len(), 1);
         assert_eq!(resolved.layers[0].digest, fixture.layer);
         assert_eq!(resolved.layers[0].media_type, OCI_LAYER_GZIP);
+        let by_digest = ImageRef {
+            digest: Some(fixture.arm_manifest.clone()),
+            ..nodejs("no-such-tag")
+        };
+        assert_eq!(
+            client.resolve(&by_digest, Arch::Arm64).await.unwrap(),
+            resolved
+        );
 
         let config = client
             .fetch_blob(&nodejs("22"), &fixture.config)

@@ -111,6 +111,17 @@ impl FunctionSettings {
         self.effective_package_type() == "Image"
     }
 
+    /// The image of a container-image function, with its overrides.
+    pub fn function_image(&self) -> Option<crate::execution::FunctionImage> {
+        let uri = self.image_uri.as_ref().filter(|_| self.is_image())?;
+        let config = self.image_config.clone().unwrap_or_default();
+        let mut image = crate::execution::FunctionImage::new(uri);
+        image.entry_point = config.entry_point.unwrap_or_default();
+        image.command = config.command.unwrap_or_default();
+        image.working_directory = config.working_directory.filter(|w| !w.is_empty());
+        Some(image)
+    }
+
     pub fn effective_snap_start_apply_on(&self) -> &str {
         self.snap_start_apply_on
             .as_deref()

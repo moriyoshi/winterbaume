@@ -56,14 +56,68 @@ Research outcomes:
 - Task tokens must be returned by principals in the same AWS account. Timeout creates a new random token for retried/waiting tasks.
 - Callback tasks can wait up to the service quota unless heartbeat timeouts are configured; missing heartbeats fail with States.Timeout.
 
-Parity implications:
+Parity implications ( resolution of each under "Execution Semantics" and in TODO `sfn-integrations` ):
 - ASL execution must distinguish immediate request/response, `.sync`, and callback-token task patterns.
 - Execution history should record task scheduling, downstream call, wait, callback, timeout, cancellation, and failure events.
 - Service integrations require cross-service API invocation, IAM-like permission validation, and task-token lifecycle state.
 
+## Execution Semantics
+
+Issue #97. Opt-in: `SfnService::with_execution`, `--sfn-execute`. `crates/winterbaume-sfn-asl-eval` evaluates ( pure and synchronous ), `crates/winterbaume-sfn/src/engine/` runs. Tests: the unit tests of the former and `crates/winterbaume-sfn/tests/execution_test.rs`.
+
+Sources: the States Language specification ( https://states-language.net/spec.html ), and under https://docs.aws.amazon.com/step-functions/latest/ `dg/transforming-data`, `dg/concepts-error-handling`, `dg/connect-lambda`, `dg/connect-to-resource`, `dg/state-task`, `dg/input-output-contextobject` and the API reference.
+
+Settled by the sources:
+
+- Without `Output`, a JSONata Task, Parallel or Map gives its result, and any other state its input ( the specification has one contrary sentence about Task ).
+- `Assign` and `Output` see variables as they were on entering the state. A branch or iteration reads the enclosing variables, and its own end with it.
+- A Parallel's or Map's own `QueryLanguage` does not reach its nested states: they default to the state machine's.
+- `States.ALL` does not match `States.Runtime` or `States.DataLimitExceeded`; `States.TaskFailed` does not match `States.Timeout`.
+- `SendTask*` with a closed token answers `TaskTimedOut`, with an unknown one `TaskDoesNotExist`. The engine remembers the latest 10,000 closed tokens; older ones become unknown.
+- Restoring a state snapshot gives up the running executions of that account and region, and merging one those of the state machines it replaces: their interpreters are aborted and their tokens closed.
+- The limit of 25,000 history events ends Standard executions only. An Express execution goes on, but no further events are recorded until its last.
+- `StartExecution` with the name of a running execution and the same input returns that execution; otherwise a used name answers `ExecutionAlreadyExists`.
+
+Not settled by the sources, and what Winterbaume does:
+
+| Question | Winterbaume |
+|---|---|
+| Default timeout of a request-response Task ( "a default timeout", no value given ) | none |
+| Error Name after a missed heartbeat ( `States.Timeout` on two pages, `States.HeartbeatTimeout` in the error list ) | `States.HeartbeatTimeout`; a retrier or catcher for `States.Timeout` takes it too |
+| `lambda:invoke` result for `InvocationType: Event` | `StatusCode` 202 and no `Payload` |
+| `StopExecution` of an ended execution | 200 with the original `stopDate`; nothing changes |
+| `errorType` missing from a function error | `Lambda.Unknown` |
+| `$states.context.Map` inside the item processor | absent; only `ItemSelector` sees it |
+
+Intentional divergences:
+
+- A Task that asks for something Winterbaume does not run fails with `States.TaskFailed` ( catchable ) naming the resource. A Lambda stub answer does the same, naming the stub's reason, so that a workflow never goes on with a result that no code gave.
+- `States.MathRandom` and `$random` with a seed repeat their value, but not the one AWS gives.
+- JSONata is that of `jsonata-rs`, not the 2.0.6 reference implementation.
+- An invalid definition is found when the execution starts, which then fails with `States.Runtime`; `CreateStateMachine` accepts it.
+- The limits on the size and number of variables, `IAM` checks, `Credentials`, logging and tracing are not applied.
+- Siblings of a failed branch end without `*Aborted` events.
+
+Request modifiers of the operations changed ( execution enabled ):
+
+| Operation / member | Documented effect | Handler use | Test or TODO |
+|---|---|---|---|
+| `StartExecution.name` | Idempotency by name and input | `open_execution` | `names_can_be_reused_only_for_the_same_running_execution` |
+| `StartExecution.input` | JSON, at most 262,144 bytes | `InvalidExecutionInput` otherwise | same |
+| `StartExecution.traceHeader` | X-Ray trace | not used | TODO `sfn-request-modifiers` |
+| `StartSyncExecution.name`, `input` | As above; Express only | Runs to the end; `StateMachineTypeNotSupported` for Standard | `synchronous_executions_give_the_result` |
+| `StartSyncExecution.includedData`, `traceHeader` | KMS metadata only; X-Ray trace | not used | TODO `sfn-request-modifiers` |
+| `StopExecution.error`, `cause` | Stored and reported | `close_execution` | `stopping_keeps_the_error_and_the_first_end_wins` |
+| `GetExecutionHistory.reverseOrder`, `maxResults`, `nextToken`, `includeExecutionData` | Order, page size ( 0 means 100 ), page, data left out | All four; wrong token `InvalidToken` | `history_is_paged_reversed_and_stripped` |
+| `DescribeExecution.includedData` | KMS metadata only | not used | TODO `sfn-request-modifiers` |
+| `ListExecutions.statusFilter` | Only that status | Filters | `executions_are_listed_by_status` |
+| `ListExecutions.maxResults`, `nextToken`, `redriveFilter`, `mapRunArn` | Paging and filters | not used | TODO `sfn-request-modifiers` |
+| `SendTaskSuccess.output` | JSON, at most 262,144 bytes | `InvalidOutput` otherwise | `tokens_are_closed_when_their_task_is_over` |
+| `SendTaskFailure.error`, `cause` | The Task's Error Output | Passed on | `issue_97_cancels_at_the_gate_and_times_the_runner_out` |
+
 ## Cross-Service Integration Gaps
 
-- **`sfn-execution`** ( primary ): `start_execution()` creates and stores an execution record but does not interpret or execute the state machine definition. Optimised service integrations ( Lambda, DynamoDB `GetItem`/`PutItem`/`UpdateItem`/`DeleteItem`, SQS, SNS, EventBridge, ECS, Batch, API Gateway ) are not invoked. Tracked in `.agents/docs/TODO.md` ( "Cross-Service Integration Gaps" → `sfn-execution` ).
+- **`sfn-execution`** ( primary ): executions run when enabled ( see "Execution semantics" ), with Lambda as the only service integration. The integrations and features left out are tracked in `.agents/docs/TODO.md` as `sfn-integrations`, `sfn-distributed-map`, `sfn-redrive`, `sfn-test-state`, `sfn-activities` and `sfn-start-by-alias`.
 - **Secondary target of** `eventbridge-targets`, `eventbridge-pipes` — those gaps cite Step Functions as a target service. See the same TODO section.
 
 ## Operation Groups

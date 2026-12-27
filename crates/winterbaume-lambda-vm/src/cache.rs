@@ -1,12 +1,13 @@
-//! The on-disk cache of base images and of the deployment packages that run
-//! on them.
+//! The on-disk cache of base images, of functions' own container images and
+//! of the deployment packages that run on base images.
 //!
 //! ```text
 //! <cache>/<CACHE_FORMAT>/
-//!   images/<manifest hex>/rootfs/          one unpacked base image
+//!   images/<manifest hex>/rootfs/          one unpacked image
 //!   images/<manifest hex>/image-config.json
 //!   images/<manifest hex>/.complete        written last
 //!   refs/<repository>/<tag>/<arch>         manifest digest a tag resolved to
+//!   function-refs/<hash>/<arch>            the same, for functions' images
 //!   tmp/                                   pulls in progress
 //!   vm-root/                               the VMs' root: mount points only
 //!   run/<uuid>/code/<sha256 hex>/          this process's unpacked packages
@@ -15,8 +16,8 @@
 //! A pull is built under `tmp/` and renamed into place, so concurrent
 //! processes sharing the cache never see a partial image.  The whole
 //! directory is shared read-only with the VMs ( [`ImageCache::shares`] ),
-//! whose agent runs each environment on an overlay of its base image, with
-//! the package at `/var/task`.  A process removes its packages when its
+//! whose agent runs each environment on an overlay of its image, with the
+//! package ( of a function that has one ) at `/var/task`.  A process removes its packages when its
 //! cache is dropped.
 
 use std::collections::HashMap;
@@ -43,7 +44,7 @@ const REF_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 /// removed after this long.
 const STALE_RUN_DIR: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// An unpacked base image.
+/// An unpacked image: a base image or a function's own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BaseImage {
     /// Identifies the image's content, for root names.
@@ -51,6 +52,21 @@ pub struct BaseImage {
     pub rootfs: PathBuf,
     pub config: ImageConfig,
     pub arch: Arch,
+}
+
+/// What a container-image function's image is remembered by: `ImageUri`,
+/// code revision and architecture.
+type FunctionImageKey = (String, String, Arch);
+type FunctionImageCell = Arc<OnceCell<Arc<BaseImage>>>;
+
+/// Whose image is looked for: this decides the registry, and how long the
+/// image behind a tag stays the same.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Purpose {
+    /// A base image, whose tag is trusted for [`REF_TTL`].
+    Base,
+    /// A function's image, whose tag is resolved once per code revision.
+    Function,
 }
 
 type CodeCell = Arc<OnceCell<Result<PathBuf, StubReason>>>;
@@ -66,11 +82,13 @@ pub struct ImageCache {
     root: PathBuf,
     run_dir: PathBuf,
     registry: Option<RegistryClient>,
+    function_registry: Option<RegistryClient>,
     image_dir: Option<PathBuf>,
     /// One pull at a time per image reference.
     pulls: Mutex<HashMap<(ImageRef, Arch), Arc<tokio::sync::Mutex<()>>>>,
     /// Images already resolved by this process, and when.
     resolved: Mutex<HashMap<(String, ImageRef, Arch), (Instant, Arc<BaseImage>)>>,
+    functions: Mutex<HashMap<FunctionImageKey, FunctionImageCell>>,
     code: Mutex<HashMap<String, CodeCell>>,
 }
 
@@ -93,7 +111,7 @@ impl ImageCache {
             tracing::warn!(cache = %root.display(), error = %e, "{what}");
             StubReason::ImageCacheUnusable
         };
-        for dir in ["images", "refs", "tmp", "run"]
+        for dir in ["images", "refs", "function-refs", "tmp", "run"]
             .into_iter()
             .map(String::from)
             .chain(VM_ROOT_DIRS.iter().map(|d| format!("vm-root/{d}")))
@@ -121,11 +139,20 @@ impl ImageCache {
             root: root.to_path_buf(),
             run_dir,
             registry: registry.map(RegistryClient::new),
+            function_registry: None,
             image_dir: image_dir.map(Path::to_path_buf),
             pulls: Mutex::new(HashMap::new()),
             resolved: Mutex::new(HashMap::new()),
+            functions: Mutex::new(HashMap::new()),
             code: Mutex::new(HashMap::new()),
         })
+    }
+
+    /// Pull container-image functions' images from the registry at base URL
+    /// `registry`.
+    pub fn with_function_registry(mut self, registry: Option<&str>) -> Self {
+        self.function_registry = registry.map(RegistryClient::new);
+        self
     }
 
     /// The directory holding this process's unpacked packages.
@@ -176,6 +203,7 @@ impl ImageCache {
         let reference = ImageRef {
             repository: image.repository.clone(),
             tag: image.tag.clone(),
+            digest: None,
         };
         let memo_key = (runtime.to_string(), reference.clone(), arch);
         if let Some((at, base)) = self.lock_resolved().get(&memo_key)
@@ -192,14 +220,69 @@ impl ImageCache {
             .clone();
         let _guard = lock.lock().await;
 
-        let base = match self.lookup_image_dir(runtime, arch).await? {
+        let in_image_dir = Path::new(crate::runtimes::image_dir_name(runtime));
+        let base = match self.lookup_image_dir(in_image_dir, arch).await? {
             Some(base) => base,
-            None => self.lookup_cache_or_registry(&reference, arch).await?,
+            None => {
+                self.lookup_cache_or_registry(&reference, arch, Purpose::Base)
+                    .await?
+            }
         };
         let base = Arc::new(base);
         self.lock_resolved()
             .insert(memo_key, (Instant::now(), base.clone()));
         Ok(base)
+    }
+
+    /// The image of a container-image function, from the override directory
+    /// or the function registry; the host in `uri` is never contacted.
+    ///
+    /// As in Lambda, a tag is resolved once per `revision` of the function's
+    /// code, though on its first use rather than when it was deployed.  A
+    /// failure is not remembered.
+    pub async fn function_image(
+        &self,
+        uri: &str,
+        revision: &str,
+        arch: Arch,
+    ) -> Result<Arc<BaseImage>, StubReason> {
+        let cell = self
+            .functions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry((uri.to_string(), revision.to_string(), arch))
+            .or_default()
+            .clone();
+        cell.get_or_try_init(|| async {
+            let reference = ImageRef::from_image_uri(uri).map_err(|e| {
+                tracing::warn!(error = %e, "cannot use a Lambda function's image");
+                StubReason::ImageUnavailable
+            })?;
+            let in_image_dir = Path::new("functions")
+                .join(&reference.repository)
+                .join(reference.version_dir_name());
+            let image = match self.lookup_image_dir(&in_image_dir, arch).await? {
+                Some(image) => image,
+                None => {
+                    self.lookup_cache_or_registry(&reference, arch, Purpose::Function)
+                        .await?
+                }
+            };
+            if let Some(built_for) = &image.config.architecture
+                && built_for != arch.oci_name()
+            {
+                tracing::warn!(
+                    image = %reference,
+                    built_for = %built_for,
+                    wanted = arch.oci_name(),
+                    "a Lambda function's image is for another architecture"
+                );
+                return Err(StubReason::ArchitectureUnsupported);
+            }
+            Ok(Arc::new(image))
+        })
+        .await
+        .cloned()
     }
 
     fn lock_resolved(
@@ -209,19 +292,17 @@ impl ImageCache {
         self.resolved.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// `<image_dir>/<runtime>/<arch>/`: an unpacked `rootfs/`, or an OCI
-    /// image layout.
+    /// `<image_dir>/<name>/<arch>/`: an unpacked `rootfs/`, or an OCI image
+    /// layout.
     async fn lookup_image_dir(
         &self,
-        runtime: &str,
+        name: &Path,
         arch: Arch,
     ) -> Result<Option<BaseImage>, StubReason> {
         let Some(image_dir) = &self.image_dir else {
             return Ok(None);
         };
-        let dir = image_dir
-            .join(crate::runtimes::image_dir_name(runtime))
-            .join(arch.lambda_name());
+        let dir = image_dir.join(name).join(arch.lambda_name());
         let rootfs = dir.join("rootfs");
         if rootfs.is_dir() {
             let config = match std::fs::read(dir.join("config.json")) {
@@ -282,13 +363,27 @@ impl ImageCache {
         &self,
         reference: &ImageRef,
         arch: Arch,
+        purpose: Purpose,
     ) -> Result<BaseImage, StubReason> {
-        let ref_file = self
-            .root
-            .join("refs")
-            .join(reference.repository.replace('/', "_"))
-            .join(&reference.tag)
-            .join(arch.lambda_name());
+        let (refs, registry) = match purpose {
+            Purpose::Base => (
+                self.root
+                    .join("refs")
+                    .join(reference.repository.replace('/', "_"))
+                    .join(&reference.tag),
+                &self.registry,
+            ),
+            // Any repository name must do here, so its hash is used.
+            Purpose::Function => {
+                use sha2::Digest as _;
+                let hash = sha2::Sha256::digest(reference.to_string());
+                (
+                    self.root.join("function-refs").join(format!("{hash:x}")),
+                    &self.function_registry,
+                )
+            }
+        };
+        let ref_file = refs.join(arch.lambda_name());
         let known = std::fs::read_to_string(&ref_file)
             .ok()
             .map(|s| s.trim().to_string())
@@ -297,17 +392,19 @@ impl ImageCache {
             .and_then(|m| m.modified())
             .ok()
             .and_then(|t| SystemTime::now().duration_since(t).ok())
-            .is_some_and(|age| age < REF_TTL);
+            .is_some_and(|age| age < REF_TTL)
+            && purpose == Purpose::Base;
         if let Some((_, base)) = &known
-            && (fresh || self.registry.is_none())
+            && (fresh || registry.is_none() || reference.digest.is_some())
         {
             return Ok(base.clone());
         }
-        let Some(registry) = &self.registry else {
+        let Some(registry) = registry else {
             tracing::warn!(
-                image = %format!("{}:{}", reference.repository, reference.tag),
+                image = %reference,
                 arch = arch.lambda_name(),
-                "Lambda base image is not cached and pulling is off"
+                "a Lambda image is not in the image directory or the cache, and there is no \
+                 registry to pull it from"
             );
             return Err(StubReason::ImageUnavailable);
         };
@@ -321,17 +418,20 @@ impl ImageCache {
                 Ok(base)
             }
             Err(e) => {
-                if let Some((_, base)) = known {
-                    tracing::warn!(error = %e, "cannot refresh a Lambda base image; using the cached one");
+                // Not for functions: the caller keeps what it is given for
+                // the whole code revision, so an old image would hide the
+                // one that was just deployed.  An error is asked for again.
+                if let Some((_, base)) = known.filter(|_| purpose == Purpose::Base) {
+                    tracing::warn!(image = %reference, error = %e, "cannot refresh a Lambda image; using the cached one");
                     // Do not ask again on every invocation.
                     let _ = touch(&ref_file);
                     return Ok(base);
                 }
                 tracing::warn!(
-                    image = %format!("{}:{}", reference.repository, reference.tag),
+                    image = %reference,
                     arch = arch.lambda_name(),
                     error = %e,
-                    "cannot pull the Lambda base image"
+                    "cannot pull the Lambda image"
                 );
                 Err(StubReason::ImageUnavailable)
             }
@@ -349,10 +449,10 @@ impl ImageCache {
             return Ok(base);
         }
         tracing::info!(
-            image = %format!("{}:{}", reference.repository, reference.tag),
+            image = %reference,
             arch = arch.lambda_name(),
             digest = %manifest.digest,
-            "pulling Lambda base image"
+            "pulling Lambda image"
         );
         let config_blob = registry
             .fetch_blob(reference, &manifest.config_digest)
@@ -443,7 +543,7 @@ impl ImageCache {
         }
         .await;
         if let Err(e) = result {
-            tracing::warn!(digest = %manifest.digest, error = %e, "cannot unpack the Lambda base image");
+            tracing::warn!(digest = %manifest.digest, error = %e, "cannot unpack the Lambda image");
             return Err(StubReason::ImageUnavailable);
         }
         self.cached(&manifest.digest, arch)
@@ -492,6 +592,7 @@ fn default_config() -> ImageConfig {
         working_dir: Some("/var/task".to_string()),
         entrypoint: vec!["/lambda-entrypoint.sh".to_string()],
         cmd: Vec::new(),
+        architecture: None,
     }
 }
 
@@ -725,6 +826,109 @@ mod tests {
         assert_eq!(
             cache.base_image("nodejs22.x", &node22(), Arch::Amd64).await,
             Err(StubReason::ImageUnavailable)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_functions_tag_is_resolved_once_per_code_revision() {
+        let images = tempfile::tempdir().unwrap();
+        let dir = images.path().join("functions/team/app/v1/arm64");
+        std::fs::create_dir_all(dir.join("rootfs")).unwrap();
+        let deploy = |command: &str, architecture: &str| {
+            let config = serde_json::json!({
+                "architecture": architecture, "config": {"Cmd": [command]}});
+            std::fs::write(dir.join("config.json"), config.to_string()).unwrap();
+        };
+        let cache_dir = tempfile::tempdir().unwrap();
+        let cache = ImageCache::open(cache_dir.path(), None, Some(images.path())).unwrap();
+        let uri = "123456789012.dkr.ecr.us-east-1.amazonaws.com/team/app:v1";
+        let command = async |revision: &str| {
+            cache
+                .function_image(uri, revision, Arch::Arm64)
+                .await
+                .map(|image| image.config.cmd.join(" "))
+        };
+
+        deploy("one", "arm64");
+        assert_eq!(command("r1").await.unwrap(), "one");
+        deploy("two", "arm64");
+        assert_eq!(command("r1").await.unwrap(), "one");
+        assert_eq!(command("r2").await.unwrap(), "two");
+
+        // An image for another architecture is refused, and asked for again.
+        deploy("three", "amd64");
+        assert_eq!(
+            command("r3").await,
+            Err(StubReason::ArchitectureUnsupported)
+        );
+        deploy("three", "arm64");
+        assert_eq!(command("r3").await.unwrap(), "three");
+
+        for other in ["team/app:v2", "team/../app:v1", "other:v1"] {
+            assert_eq!(
+                cache.function_image(other, "r1", Arch::Arm64).await,
+                Err(StubReason::ImageUnavailable),
+                "{other}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn function_images_come_from_the_function_registry() {
+        let registry = crate::oci::registry::tests::start().await;
+        let cache_dir = tempfile::tempdir().unwrap();
+        let open = |function_registry: Option<&str>| {
+            // The base image registry must not be asked.
+            ImageCache::open(cache_dir.path(), Some("http://127.0.0.1:9"), None)
+                .unwrap()
+                .with_function_registry(function_registry)
+        };
+        let repository = "123456789012.dkr.ecr.us-east-1.amazonaws.com/lambda/nodejs";
+        let tagged = format!("{repository}:22");
+        assert_eq!(
+            open(None).function_image(&tagged, "r1", Arch::Arm64).await,
+            Err(StubReason::ImageUnavailable),
+            "the host in the URI is not contacted"
+        );
+
+        let cache = open(Some(&registry.base));
+        let image = cache
+            .function_image(&tagged, "r1", Arch::Arm64)
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read(image.rootfs.join("hello")).unwrap(), b"hi");
+        assert_eq!(format!("sha256:{}", image.key), registry.arm_manifest);
+        let pinned = format!("{repository}@{}", registry.arm_manifest);
+        assert_eq!(
+            cache
+                .function_image(&pinned, "r1", Arch::Arm64)
+                .await
+                .unwrap(),
+            image
+        );
+        assert_eq!(
+            cache
+                .function_image(&format!("{repository}:gone"), "r1", Arch::Arm64)
+                .await,
+            Err(StubReason::ImageUnavailable)
+        );
+
+        // A registry that does not answer must not bring an old image back
+        // for a new revision, which would then keep it.
+        assert_eq!(
+            open(Some("http://127.0.0.1:9"))
+                .function_image(&tagged, "r2", Arch::Arm64)
+                .await,
+            Err(StubReason::ImageUnavailable)
+        );
+
+        // What was pulled can be used again without the registry.
+        assert_eq!(
+            open(None)
+                .function_image(&tagged, "r1", Arch::Arm64)
+                .await
+                .unwrap(),
+            image
         );
     }
 

@@ -4,7 +4,9 @@
 //! executor's Runtime API, so that the executor can be tested where there
 //! is no hypervisor.
 //!
-//! The function's handler string says what the "function" does:
+//! The function's handler string ( for a container-image function, which has
+//! no package, the last argument of its process ) says what the "function"
+//! does:
 //!
 //! | handler            | behaviour                                              |
 //! |--------------------|--------------------------------------------------------|
@@ -238,7 +240,11 @@ impl Env {
 
     fn run(&self) {
         let env: HashMap<String, String> = self.spec.env.iter().cloned().collect();
-        let handler = env.get("_HANDLER").cloned().unwrap_or_default();
+        let handler = match &self.spec.code {
+            Some(_) => env.get("_HANDLER").cloned(),
+            None => self.spec.args.last().cloned(),
+        }
+        .unwrap_or_default();
         if handler == "start-fail" {
             self.control.send(&GuestMessage::StartFailed {
                 id: self.id().to_string(),
@@ -310,6 +316,7 @@ impl Env {
                         "rootfs": self.spec.rootfs,
                         "code": self.spec.code,
                         "args": self.spec.args,
+                        "cwd": self.spec.cwd,
                         "memoryMib": self.spec.memory_mib,
                         "vcpus": self.spec.vcpus,
                         "tmpMib": self.spec.tmp_mib,
@@ -325,7 +332,11 @@ impl Env {
                 self.print(&format!("{text}\n"));
                 self.post(&response_path, None, &echo());
             } else if let Some(path) = handler.strip_prefix("file:") {
-                let content = std::fs::read_to_string(self.host_path(&self.spec.code).join(path))
+                let task = match &self.spec.code {
+                    Some(code) => self.host_path(code),
+                    None => self.host_path(&self.spec.rootfs).join("var/task"),
+                };
+                let content = std::fs::read_to_string(task.join(path))
                     .unwrap_or_else(|e| format!("error: {e}"));
                 self.post(
                     &response_path,

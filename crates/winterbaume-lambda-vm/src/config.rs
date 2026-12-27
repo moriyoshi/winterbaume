@@ -127,6 +127,7 @@ pub struct KrunExecutorConfig {
     pub(crate) image_dir: Option<PathBuf>,
     pub(crate) offline: bool,
     pub(crate) registry: String,
+    pub(crate) function_registry: Option<String>,
     pub(crate) warm_ttl: Duration,
     pub(crate) max_environments: usize,
     pub(crate) max_environments_per_function: usize,
@@ -152,6 +153,7 @@ impl Default for KrunExecutorConfig {
             image_dir: None,
             offline: false,
             registry: DEFAULT_REGISTRY.to_string(),
+            function_registry: None,
             warm_ttl: Duration::from_secs(300),
             max_environments: cpus.max(2),
             max_environments_per_function: cpus.max(2),
@@ -198,6 +200,10 @@ impl KrunExecutorConfig {
     /// `<dir>/<runtime>/<arch>/` holding either an unpacked `rootfs/` ( with
     /// an optional OCI image `config.json` beside it ) or an OCI image layout
     /// ( `index.json`, `blobs/` ).  `<arch>` is `x86_64` or `arm64`.
+    ///
+    /// Images of container-image functions are looked for in the same form at
+    /// `<dir>/functions/<repository>/<tag>/<arch>/`, where an `ImageUri` with
+    /// a digest has `sha256-<hex>` for the tag.
     pub fn with_image_dir(mut self, dir: impl Into<PathBuf>) -> Self {
         self.image_dir = Some(dir.into());
         self
@@ -214,6 +220,16 @@ impl KrunExecutorConfig {
     /// `public.ecr.aws` ), as a base URL.
     pub fn with_registry(mut self, base_url: impl Into<String>) -> Self {
         self.registry = base_url.into().trim_end_matches('/').to_string();
+        self
+    }
+
+    /// The registry that container-image functions' images are pulled from,
+    /// as a base URL, such as `http://localhost:5000`.  It takes the place of
+    /// the host in every `ImageUri`: the host itself, normally a private ECR
+    /// registry, is never contacted.  Without this only images in
+    /// [`Self::with_image_dir`] ( and images pulled before ) can run.
+    pub fn with_function_registry(mut self, base_url: impl Into<String>) -> Self {
+        self.function_registry = Some(base_url.into().trim_end_matches('/').to_string());
         self
     }
 

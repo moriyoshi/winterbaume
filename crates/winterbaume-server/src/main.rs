@@ -87,6 +87,14 @@ struct ConfigFile {
     /// Relaxations to enable, by name ( see [`known_relaxations`] ).
     relax: Option<Vec<String>>,
     lambda: Option<LambdaConfig>,
+    sfn: Option<SfnConfig>,
+}
+
+/// `[sfn]` section of the config file.
+#[derive(Debug, Default, Deserialize)]
+struct SfnConfig {
+    /// Run Step Functions executions. Off by default.
+    execute: Option<bool>,
 }
 
 /// `[lambda]` section of the config file.
@@ -106,6 +114,9 @@ struct LambdaConfig {
     offline: Option<bool>,
     /// Registry to pull base images from ( a `public.ecr.aws` mirror ).
     registry: Option<String>,
+    /// Registry to pull container-image functions' images from, in place of
+    /// the one in `ImageUri`.
+    function_registry: Option<String>,
     /// Seconds an idle execution environment is kept for reuse.
     warm_ttl_secs: Option<u64>,
     /// Most execution environments at once.
@@ -132,6 +143,7 @@ struct LambdaOptions {
     image_dir: Option<String>,
     offline: bool,
     registry: Option<String>,
+    function_registry: Option<String>,
     warm_ttl_secs: Option<u64>,
     max_environments: Option<usize>,
     max_environments_per_function: Option<usize>,
@@ -192,10 +204,11 @@ struct BehaviourOptions {
     relaxations: Relaxations,
     /// Running deployed Lambda function code on `Invoke`.
     lambda: LambdaOptions,
-    /// Where executed functions' AWS SDK calls go: this server's services,
-    /// connected once the router exists.
-    #[cfg(lambda_vm)]
-    lambda_endpoint: winterbaume_lambda_vm::AwsEndpoint,
+    /// Run Step Functions executions.
+    sfn_execute: bool,
+    /// Where the AWS calls of executed functions and state machines go: this
+    /// server's services, connected once the router exists.
+    services: winterbaume_core::DispatcherHandle,
 }
 
 /// Executed Lambda functions' AWS calls are routed like this server's own
@@ -849,7 +862,12 @@ async fn register_all_services(
             .with_cloudfront_service(Arc::clone(&cloudfront)),
     );
     let ssoadmin = Arc::new(winterbaume_ssoadmin::SsoAdminService::new());
-    let stepfunctions = Arc::new(winterbaume_sfn::SfnService::new());
+    let stepfunctions = winterbaume_sfn::SfnService::new();
+    let stepfunctions = Arc::new(if behaviours.sfn_execute {
+        stepfunctions.with_execution(behaviours.services.clone())
+    } else {
+        stepfunctions
+    });
     let wafv2 = Arc::new(winterbaume_wafv2::WafV2Service::new());
     let workspaces = Arc::new(winterbaume_workspaces::WorkSpacesService::new());
 
@@ -5144,9 +5162,21 @@ struct CliArgs {
     )]
     relax: Option<Vec<String>>,
 
+    /// Run Step Functions executions, instead of leaving them `RUNNING`.
+    /// Off by default. Their Lambda tasks need functions that really run
+    /// ( see `--lambda-execute` ).
+    #[arg(
+        long,
+        value_name = "BOOL",
+        env = "WB_SFN_EXECUTE",
+        num_args = 0..=1,
+        default_missing_value = "true"
+    )]
+    sfn_execute: Option<bool>,
+
     /// Execute deployed Lambda function code on `Invoke`, in libkrun
-    /// microVMs booted from the stock AWS Lambda base images (ZIP packages
-    /// uploaded inline). Off by default; needs a build for Linux or macOS
+    /// microVMs, on the stock AWS Lambda base images (ZIP packages uploaded
+    /// inline) or functions' own container images. Off by default; needs a build for Linux or macOS
     /// on arm64 ( the `lambda-vm` feature, on by default ), libkrun and
     /// hardware virtualisation.
     #[arg(
@@ -5173,6 +5203,8 @@ struct CliArgs {
 
     /// Directory of Lambda base images to use instead of pulling them:
     /// `<DIR>/<runtime>/<arch>/` with `rootfs/` or an OCI image layout.
+    /// Container-image functions' images are at
+    /// `<DIR>/functions/<repository>/<tag>/<arch>/`.
     #[arg(long, value_name = "DIR", env = "WB_LAMBDA_IMAGE_DIR")]
     lambda_image_dir: Option<String>,
 
@@ -5191,6 +5223,12 @@ struct CliArgs {
     /// https://public.ecr.aws).
     #[arg(long, value_name = "URL", env = "WB_LAMBDA_REGISTRY")]
     lambda_registry: Option<String>,
+
+    /// Registry to pull the images of container-image Lambda functions from,
+    /// such as `http://localhost:5000`, in place of the host in `ImageUri`
+    /// (which is never contacted).
+    #[arg(long, value_name = "URL", env = "WB_LAMBDA_FUNCTION_REGISTRY")]
+    lambda_function_registry: Option<String>,
 
     /// Seconds an idle Lambda execution environment is kept for reuse
     /// (default 300).
@@ -5364,6 +5402,7 @@ fn parse_options() -> ServerOptions {
         std::process::exit(1);
     });
 
+    let file_sfn = file_cfg.sfn.unwrap_or_default();
     let file_lambda = file_cfg.lambda.unwrap_or_default();
     let lambda = LambdaOptions {
         execute: cli.lambda_execute.or(file_lambda.execute).unwrap_or(false),
@@ -5373,6 +5412,9 @@ fn parse_options() -> ServerOptions {
         image_dir: cli.lambda_image_dir.or(file_lambda.image_dir),
         offline: cli.lambda_offline.or(file_lambda.offline).unwrap_or(false),
         registry: cli.lambda_registry.or(file_lambda.registry),
+        function_registry: cli
+            .lambda_function_registry
+            .or(file_lambda.function_registry),
         warm_ttl_secs: cli.lambda_warm_ttl.or(file_lambda.warm_ttl_secs),
         max_environments: cli.lambda_max_environments.or(file_lambda.max_environments),
         max_environments_per_function: cli
@@ -5401,8 +5443,8 @@ fn parse_options() -> ServerOptions {
             s3_enforce_session_policies,
             relaxations,
             lambda,
-            #[cfg(lambda_vm)]
-            lambda_endpoint: winterbaume_lambda_vm::AwsEndpoint::new(),
+            sfn_execute: cli.sfn_execute.or(file_sfn.execute).unwrap_or(false),
+            services: winterbaume_core::DispatcherHandle::new(),
         },
     }
 }
@@ -5442,7 +5484,7 @@ fn lambda_executor(
         .offline(options.offline)
         .with_relaxations(&behaviours.relaxations)
         .with_network(options.network)
-        .with_aws_endpoint(behaviours.lambda_endpoint.clone());
+        .with_aws_endpoint(behaviours.services.clone().into());
     if let Some(path) = &options.agent {
         config = config.with_agent(path);
     }
@@ -5457,6 +5499,9 @@ fn lambda_executor(
     }
     if let Some(registry) = &options.registry {
         config = config.with_registry(registry.as_str());
+    }
+    if let Some(registry) = &options.function_registry {
+        config = config.with_function_registry(registry.as_str());
     }
     if let Some(secs) = options.warm_ttl_secs {
         config = config.with_warm_ttl(std::time::Duration::from_secs(secs));
@@ -5555,9 +5600,8 @@ async fn serve() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     }
 
     let router = Arc::new(Router::new(services));
-    #[cfg(lambda_vm)]
     opts.behaviours
-        .lambda_endpoint
+        .services
         .connect(Arc::clone(&router) as Arc<dyn winterbaume_core::RequestDispatcher>);
 
     let service_names: Vec<&str> = router

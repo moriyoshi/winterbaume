@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 /// The type of an ASL state.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StateType {
     Task,
     Pass,

@@ -11,7 +11,7 @@
 
 use std::convert::Infallible;
 use std::path::Path;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use bytes::Bytes;
 use http::{Request, Response};
@@ -20,7 +20,7 @@ use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use tokio::net::UnixListener;
-use winterbaume_core::{MockRequest, RequestDispatcher};
+use winterbaume_core::{DispatcherHandle, MockRequest, RequestDispatcher};
 
 /// The services that functions' AWS calls go to, given once they exist.
 ///
@@ -43,13 +43,20 @@ use winterbaume_core::{MockRequest, RequestDispatcher};
 /// Until it is connected, functions get no `AWS_ENDPOINT_URL`.
 #[derive(Clone, Default)]
 pub struct AwsEndpoint {
-    dispatcher: Arc<OnceLock<Arc<dyn RequestDispatcher>>>,
+    services: DispatcherHandle,
+}
+
+/// An endpoint for services that something else connects.
+impl From<DispatcherHandle> for AwsEndpoint {
+    fn from(services: DispatcherHandle) -> Self {
+        Self { services }
+    }
 }
 
 impl std::fmt::Debug for AwsEndpoint {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AwsEndpoint")
-            .field("connected", &self.dispatcher.get().is_some())
+            .field("connected", &self.is_connected())
             .finish()
     }
 }
@@ -62,15 +69,15 @@ impl AwsEndpoint {
     /// Connect the services.  Only the first call has an effect; whether it
     /// was this one.
     pub fn connect(&self, dispatcher: Arc<dyn RequestDispatcher>) -> bool {
-        self.dispatcher.set(dispatcher).is_ok()
+        self.services.connect(dispatcher)
     }
 
     pub fn is_connected(&self) -> bool {
-        self.dispatcher.get().is_some()
+        self.services.is_connected()
     }
 
     pub(crate) fn dispatcher(&self) -> Option<Arc<dyn RequestDispatcher>> {
-        self.dispatcher.get().cloned()
+        self.services.dispatcher()
     }
 }
 

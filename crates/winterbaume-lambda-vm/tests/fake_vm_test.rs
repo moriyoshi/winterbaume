@@ -17,7 +17,9 @@ use aws_sdk_lambda::config::{BehaviorVersion, ConfigBag, Intercept, RuntimeCompo
 use aws_sdk_lambda::error::BoxError;
 use aws_sdk_lambda::operation::invoke::InvokeOutput;
 use aws_sdk_lambda::primitives::Blob;
-use aws_sdk_lambda::types::{Architecture, Environment, FunctionCode, LogType, Runtime};
+use aws_sdk_lambda::types::{
+    Architecture, Environment, FunctionCode, ImageConfig, LogType, PackageType, Runtime,
+};
 use base64::Engine as _;
 use serde_json::{Value, json};
 use winterbaume_core::MockAws;
@@ -879,4 +881,117 @@ async fn an_embedded_agent_is_used_when_none_is_on_disk() {
         std::fs::read(&agent).unwrap(),
         winterbaume_lambda_vm::config::embedded_agent().unwrap()
     );
+}
+
+// ---------------------------------------------------------------------------
+// Container-image functions
+// ---------------------------------------------------------------------------
+
+const IMAGE_URI: &str = "123456789012.dkr.ecr.us-east-1.amazonaws.com/team/app:v1";
+
+/// Put an image at `functions/team/app/v1` of the harness's image directory.
+fn put_function_image(h: &Harness, config: Value) {
+    let dir = h
+        ._images
+        .path()
+        .join("functions/team/app/v1")
+        .join(host_arch());
+    std::fs::create_dir_all(dir.join("rootfs/var/task")).unwrap();
+    std::fs::write(dir.join("rootfs/var/task/data"), "in the image").unwrap();
+    std::fs::write(
+        dir.join("config.json"),
+        json!({ "config": config }).to_string(),
+    )
+    .unwrap();
+}
+
+async fn create_image_function(h: &Harness, name: &str, overrides: Option<ImageConfig>) {
+    h.client
+        .create_function()
+        .function_name(name)
+        .package_type(PackageType::Image)
+        .role(ROLE)
+        .timeout(10)
+        .memory_size(256)
+        .architectures(host_architecture())
+        .environment(Environment::builder().variables("MINE", "yes").build())
+        .set_image_config(overrides)
+        .code(FunctionCode::builder().image_uri(IMAGE_URI).build())
+        .send()
+        .await
+        .expect("create_function should succeed");
+}
+
+#[tokio::test]
+async fn image_functions_run_on_their_own_image() {
+    let h = harness().await;
+    put_function_image(
+        &h,
+        json!({"Entrypoint": ["/entry"], "Cmd": ["echo"], "WorkingDir": "/srv",
+               "Env": ["FROM_IMAGE=1", "MINE=no", "LAMBDA_TASK_ROOT=/srv"]}),
+    );
+    create_image_function(&h, "img", None).await;
+    let result = payload(&invoke(&h, "img", json!({"n": 1})).await);
+    assert_executed(&h);
+    assert_eq!(result["event"], json!({"n": 1}));
+    let environment = &result["environment"];
+    assert_eq!(environment["args"], json!(["/entry", "echo"]));
+    assert_eq!(environment["cwd"], "/srv");
+    assert_eq!(environment["code"], Value::Null);
+    assert!(
+        environment["rootfs"]
+            .as_str()
+            .unwrap()
+            .starts_with("/mnt/images/functions/team/app/v1/")
+    );
+    let env = &result["env"];
+    assert_eq!(env["FROM_IMAGE"], "1");
+    assert_eq!(env["MINE"], "yes", "the function's variables win");
+    assert_eq!(env["LAMBDA_TASK_ROOT"], "/srv");
+    assert_eq!(env["AWS_LAMBDA_FUNCTION_NAME"], "img");
+    assert!(env["PATH"].as_str().unwrap().contains("/usr/bin"));
+    assert_eq!(env.get("_HANDLER"), None);
+
+    // Overrides, one of which reads a file of the image's own /var/task.
+    create_image_function(
+        &h,
+        "img-file",
+        Some(ImageConfig::builder().command("file:data").build()),
+    )
+    .await;
+    let result = payload(&invoke(&h, "img-file", json!({})).await);
+    assert_eq!(result, "in the image");
+}
+
+#[tokio::test]
+async fn a_new_image_behind_a_tag_runs_after_update_function_code() {
+    let h = harness().await;
+    put_function_image(&h, json!({"Cmd": ["count"]}));
+    create_image_function(&h, "img", None).await;
+    assert_eq!(payload(&invoke(&h, "img", json!({})).await), 1);
+    put_function_image(&h, json!({"Cmd": ["echo"]}));
+    assert_eq!(payload(&invoke(&h, "img", json!({})).await), 2);
+
+    h.client
+        .update_function_code()
+        .function_name("img")
+        .image_uri(IMAGE_URI)
+        .send()
+        .await
+        .unwrap();
+    let result = payload(&invoke(&h, "img", json!({"new": 1})).await);
+    assert_eq!(result["event"], json!({"new": 1}));
+}
+
+#[tokio::test]
+async fn image_functions_without_an_image_or_an_entry_point() {
+    let h = harness().await;
+    create_image_function(&h, "img", None).await;
+    invoke(&h, "img", json!({})).await;
+    assert_stub(&h, "image-unavailable");
+
+    // The image may turn up later.
+    put_function_image(&h, json!({}));
+    let error = error_of(&invoke(&h, "img", json!({})).await);
+    assert_eq!(error["errorType"], "Runtime.InvalidEntrypoint");
 }
