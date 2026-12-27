@@ -9,14 +9,14 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use winterbaume_core::percent_decode_path;
 use winterbaume_core::{
-    BackendState, BlobStore, BlobStoreMap, MockRequest, MockResponse, MockService,
-    StateChangeNotifier, Vfs, default_account_id, urldecode,
+    BackendState, BlobStore, BlobStoreMap, DispatcherHandle, MockRequest, MockResponse,
+    MockService, StateChangeNotifier, Vfs, default_account_id, urldecode,
 };
 
+use crate::event_sources::{self, EventSources};
 use crate::execution::{
-    ARCHITECTURE_SUBSTITUTED_HEADER, CodeSource, EXECUTION_EXECUTED, EXECUTION_HEADER,
-    EXECUTION_STUB, FunctionTarget, InvokeRequest, LambdaExecutor, STUB_REASON_HEADER, StubReason,
-    code_blob_key,
+    ARCHITECTURE_SUBSTITUTED_HEADER, EXECUTION_EXECUTED, EXECUTION_HEADER, EXECUTION_STUB,
+    InvokeRequest, LambdaExecutor, STUB_REASON_HEADER, StubReason, code_blob_key, runnable_target,
 };
 use crate::model;
 use crate::state::{LambdaError, LambdaState};
@@ -38,6 +38,9 @@ const X_WINTERBAUME_LAMBDA_STUB_REASON: HeaderName = HeaderName::from_static(STU
 const X_WINTERBAUME_LAMBDA_ARCHITECTURE_SUBSTITUTED: HeaderName =
     HeaderName::from_static(ARCHITECTURE_SUBSTITUTED_HEADER);
 
+/// `BatchSize` of event sources other than SQS, unless it is given.
+const DEFAULT_BATCH_SIZE: i32 = 100;
+
 pub struct LambdaService {
     pub(crate) state: Arc<BackendState<LambdaState>>,
     pub(crate) notifier: StateChangeNotifier<LambdaStateView>,
@@ -48,6 +51,8 @@ pub struct LambdaService {
     /// `InvocationType: Event` runs.  Dropping the set, with the service,
     /// aborts them, which stops whatever runs them.
     background: std::sync::Mutex<tokio::task::JoinSet<()>>,
+    /// Present only when event source mappings were switched on.
+    event_sources: Option<EventSources>,
 }
 
 impl LambdaService {
@@ -71,6 +76,7 @@ impl LambdaService {
             blobs: Arc::new(blobs),
             executor: None,
             background: std::sync::Mutex::new(tokio::task::JoinSet::new()),
+            event_sources: None,
         }
     }
 
@@ -101,6 +107,65 @@ impl LambdaService {
     pub fn with_code_execution(mut self, executor: Arc<dyn LambdaExecutor>) -> Self {
         self.executor = Some(executor);
         self
+    }
+
+    /// Let enabled event source mappings of SQS queues poll their queue and
+    /// invoke their function.  Without
+    /// [code execution](Self::with_code_execution) this has no effect.
+    ///
+    /// `services` gives access to the SQS service of the same environment;
+    /// connect it once the environment is built:
+    ///
+    /// ```no_run
+    /// # use std::sync::Arc;
+    /// # use winterbaume_core::{DispatcherHandle, MockAws};
+    /// # use winterbaume_lambda::{LambdaExecutor, LambdaService};
+    /// # fn environment(executor: Arc<dyn LambdaExecutor>) {
+    /// let services = DispatcherHandle::new();
+    /// let mock = MockAws::builder()
+    ///     .with_service(
+    ///         LambdaService::new()
+    ///             .with_code_execution(executor)
+    ///             .with_event_sources(services.clone()),
+    ///     )
+    ///     // .with_service(SqsService::new())
+    ///     .build();
+    /// services.connect(mock.dispatcher());
+    /// # }
+    /// ```
+    ///
+    /// `BatchSize`, `MaximumBatchingWindowInSeconds`,
+    /// `ScalingConfig.MaximumConcurrency` and `ReportBatchItemFailures`
+    /// apply.  Messages the function processed are deleted; the others
+    /// become visible again after the queue's visibility timeout.  A function
+    /// that cannot be run leaves its messages in the queue.
+    /// `FilterCriteria` is not applied, and event sources other than SQS are
+    /// not polled.
+    pub fn with_event_sources(mut self, services: DispatcherHandle) -> Self {
+        self.event_sources = Some(EventSources::new(services));
+        self
+    }
+
+    /// Start polling for event source mappings that need it.  To be called
+    /// after a change of state; pollers notice by themselves when to stop.
+    pub(crate) async fn sync_event_sources(&self, account_id: &str, region: &str) {
+        if let (Some(sources), Some(executor)) = (&self.event_sources, &self.executor) {
+            let state = self.state.get(account_id, region);
+            let blobs = self.blobs.get(account_id, region);
+            sources
+                .sync(account_id, region, &state, &blobs, executor)
+                .await;
+        }
+    }
+
+    /// Say that a mapping's filter is ignored, if it is going to be polled.
+    fn warn_of_filter(&self, uuid: &str, filter: Option<&model::FilterCriteria>) {
+        if filter.is_some() && self.event_sources.is_some() && self.executor.is_some() {
+            tracing::warn!(
+                mapping = uuid,
+                "FilterCriteria is not supported: the function will receive every message"
+            );
+        }
     }
 
     /// Whether [`Self::with_code_execution`] was applied.
@@ -361,6 +426,9 @@ impl LambdaService {
         use winterbaume_core::StatefulService;
         if response.status / 100 == 2 {
             self.notify_state_changed(account_id, &region).await;
+            if api_version == "2015-03-31" && segments[1] == "event-source-mappings" {
+                self.sync_event_sources(account_id, &region).await;
+            }
         }
         response
     }
@@ -1612,7 +1680,13 @@ impl LambdaService {
                 Ok(v) => v,
                 Err(e) => return lambda_error_response(&e),
             };
-            let target = state.execution_target(&input.function_name, &version);
+            let target = runnable_target(
+                &state,
+                self.blobs_for(request),
+                executor.as_ref(),
+                &input.function_name,
+                &version,
+            );
             (version, target)
         };
 
@@ -1631,23 +1705,10 @@ impl LambdaService {
         let asynchronous = invocation_type == "Event";
         let stub_status = if asynchronous { 202 } else { 200 };
 
-        let Some(target) = target else {
-            return invoke_stub_response(stub_status, &version, StubReason::NoCode);
+        let target = match target {
+            Ok(target) => target,
+            Err(reason) => return invoke_stub_response(stub_status, &version, reason),
         };
-        let is_image = target.package_type == "Image";
-        if is_image && !executor.supports_images() {
-            return invoke_stub_response(
-                stub_status,
-                &version,
-                StubReason::ImageFunctionUnsupported,
-            );
-        }
-        if !target.layers.is_empty() {
-            return invoke_stub_response(stub_status, &version, StubReason::LayersUnsupported);
-        }
-        if !target.has_code && target.image.is_none() {
-            return invoke_stub_response(stub_status, &version, StubReason::NoCode);
-        }
         let payload = input.payload.unwrap_or_default();
         if !payload.is_empty()
             && let Err(e) = serde_json::from_slice::<serde::de::IgnoredAny>(&payload)
@@ -1659,24 +1720,6 @@ impl LambdaService {
             );
         }
 
-        let account_id = default_account_id().to_string();
-        let blobs = self.blobs_for(request);
-        let target = FunctionTarget {
-            function_name: target.function_name,
-            function_arn: target.function_arn,
-            function_version: version.clone(),
-            account_id,
-            region: target.region,
-            runtime: target.runtime,
-            handler: target.handler,
-            memory_size: target.memory_size.max(128) as u32,
-            timeout: std::time::Duration::from_secs(target.timeout.max(1) as u64),
-            environment: crate::execution::ordered(&target.environment),
-            architecture: target.architecture,
-            log_group: target.log_group,
-            image: target.image,
-            code: CodeSource::new(blobs, &target.code_sha256),
-        };
         if let Err(reason) = executor.prepare(&target).await {
             return invoke_stub_response(stub_status, &version, reason);
         }
@@ -2053,12 +2096,21 @@ impl LambdaService {
             return rest_json_error(400, "ValidationException", "Missing 'FunctionName'");
         }
         let enabled = input.enabled.unwrap_or(true);
+        let batch_size =
+            input
+                .batch_size
+                .unwrap_or_else(|| match input.event_source_arn.as_deref() {
+                    Some(arn) if event_sources::is_sqs(arn) => {
+                        event_sources::DEFAULT_SQS_BATCH_SIZE
+                    }
+                    _ => DEFAULT_BATCH_SIZE,
+                });
 
         let mut state = state.write().await;
         match state.create_event_source_mapping(
             &input.function_name,
             input.event_source_arn.as_deref(),
-            input.batch_size,
+            Some(batch_size),
             enabled,
             input.starting_position.as_deref(),
             EventSourceMappingSettings {
@@ -2079,6 +2131,7 @@ impl LambdaService {
             },
         ) {
             Ok(esm) => {
+                self.warn_of_filter(&esm.uuid, input.filter_criteria.as_ref());
                 let resp = esm_configuration_from(esm);
                 wire::serialize_create_event_source_mapping_response(&resp)
             }
@@ -2147,6 +2200,7 @@ impl LambdaService {
             },
         ) {
             Ok(esm) => {
+                self.warn_of_filter(&esm.uuid, input.filter_criteria.as_ref());
                 let resp = esm_configuration_from(esm);
                 wire::serialize_update_event_source_mapping_response(&resp)
             }

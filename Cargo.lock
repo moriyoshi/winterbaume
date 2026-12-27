@@ -13960,6 +13960,7 @@ dependencies = [
  "aws-config",
  "aws-credential-types",
  "aws-sdk-lambda",
+ "aws-sdk-sqs",
  "aws-smithy-runtime-api",
  "aws-smithy-types",
  "base64 0.22.1",
@@ -13976,6 +13977,7 @@ dependencies = [
  "tracing",
  "uuid",
  "winterbaume-core",
+ "winterbaume-sqs",
  "zip",
 ]
 

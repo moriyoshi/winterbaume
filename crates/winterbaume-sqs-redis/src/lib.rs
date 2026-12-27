@@ -507,7 +507,7 @@ fn build_queue_attributes(sq: &StoredQueue, msgs: &[StoredMsg]) -> HashMap<Strin
     attrs.insert(
         "ApproximateNumberOfMessages".to_string(),
         msgs.iter()
-            .filter(|m| now_ms >= m.visible_at && m.receipt_handle.is_none())
+            .filter(|m| now_ms >= m.visible_at)
             .count()
             .to_string(),
     );

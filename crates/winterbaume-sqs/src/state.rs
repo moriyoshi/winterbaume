@@ -381,7 +381,7 @@ impl SqsState {
             "ApproximateNumberOfMessages".to_string(),
             qs.messages
                 .iter()
-                .filter(|m| m.is_visible() && m.receipt_handle.is_none())
+                .filter(|m| m.is_visible())
                 .count()
                 .to_string(),
         );
