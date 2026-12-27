@@ -1700,8 +1700,8 @@ impl S3Service {
                         }
                     }
                 };
-                let mut headers = http::HeaderMap::new();
-                headers.insert(http::header::ACCEPT_RANGES, "bytes".parse().unwrap());
+                let mut headers =
+                    object_headers(&etag, &content_type, last_modified, &vid, &metadata);
                 if status == 206 {
                     headers.insert(
                         http::header::CONTENT_RANGE,
@@ -1710,32 +1710,10 @@ impl S3Service {
                             .unwrap(),
                     );
                 }
-                headers.insert("ETag", etag.parse().unwrap());
-                headers.insert(http::header::CONTENT_TYPE, content_type.parse().unwrap());
                 headers.insert(
                     http::header::CONTENT_LENGTH,
                     length.to_string().parse().unwrap(),
                 );
-                headers.insert(
-                    "Last-Modified",
-                    last_modified
-                        .format("%a, %d %b %Y %H:%M:%S GMT")
-                        .to_string()
-                        .parse()
-                        .unwrap(),
-                );
-                if vid != "null" {
-                    headers.insert("x-amz-version-id", vid.parse().unwrap());
-                }
-                // Add user metadata headers
-                for (k, v) in &metadata {
-                    if let (Ok(name), Ok(val)) = (
-                        http::header::HeaderName::from_bytes(format!("x-amz-meta-{k}").as_bytes()),
-                        http::header::HeaderValue::from_str(v),
-                    ) {
-                        headers.insert(name, val);
-                    }
-                }
                 MockResponse {
                     status,
                     headers,
@@ -1795,27 +1773,17 @@ impl S3Service {
                     }
                     PreconditionOutcome::Pass => {}
                 }
-                let mut headers = http::HeaderMap::new();
-                headers.insert("ETag", obj.etag.parse().unwrap());
-                headers.insert(
-                    http::header::CONTENT_TYPE,
-                    obj.content_type.parse().unwrap(),
+                let mut headers = object_headers(
+                    &obj.etag,
+                    &obj.content_type,
+                    obj.last_modified,
+                    &obj.version_id,
+                    &obj.metadata,
                 );
                 headers.insert(
                     http::header::CONTENT_LENGTH,
                     obj.size().to_string().parse().unwrap(),
                 );
-                headers.insert(
-                    "Last-Modified",
-                    obj.last_modified
-                        .format("%a, %d %b %Y %H:%M:%S GMT")
-                        .to_string()
-                        .parse()
-                        .unwrap(),
-                );
-                if obj.version_id != "null" {
-                    headers.insert("x-amz-version-id", obj.version_id.parse().unwrap());
-                }
                 MockResponse {
                     status: 200,
                     headers,
@@ -5872,6 +5840,41 @@ fn check_delete_preconditions(
         }
     }
     PreconditionOutcome::Pass
+}
+
+/// The headers that describe an object, which `GetObject` and `HeadObject`
+/// both give.
+fn object_headers(
+    etag: &str,
+    content_type: &str,
+    last_modified: chrono::DateTime<chrono::Utc>,
+    version_id: &str,
+    metadata: &[(String, String)],
+) -> http::HeaderMap {
+    let mut headers = http::HeaderMap::new();
+    headers.insert(http::header::ACCEPT_RANGES, "bytes".parse().unwrap());
+    headers.insert("ETag", etag.parse().unwrap());
+    headers.insert(http::header::CONTENT_TYPE, content_type.parse().unwrap());
+    headers.insert(
+        "Last-Modified",
+        last_modified
+            .format("%a, %d %b %Y %H:%M:%S GMT")
+            .to_string()
+            .parse()
+            .unwrap(),
+    );
+    if version_id != "null" {
+        headers.insert("x-amz-version-id", version_id.parse().unwrap());
+    }
+    for (name, value) in metadata {
+        if let (Ok(name), Ok(value)) = (
+            http::header::HeaderName::from_bytes(format!("x-amz-meta-{name}").as_bytes()),
+            http::header::HeaderValue::from_str(value),
+        ) {
+            headers.insert(name, value);
+        }
+    }
+    headers
 }
 
 /// Build a bodyless 304 Not Modified response. Per RFC 7232 §4.1 the response

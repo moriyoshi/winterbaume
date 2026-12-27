@@ -3179,3 +3179,7 @@ Defects found and fixed, each with a regression test:
 - **The history limit** ended Express executions too.
 - **Names of variables.** `$plain` was shadowed next to `$random`, and variables named like a Step Functions function ( `$range`, `$hash` ) lost to it.
 - **Task tokens** were kept for ever; now the latest 10,000 closed ones are.
+
+## 2026-12-27: S3 `HeadObject` returns user metadata ( issue #96 )
+
+`handle_head_object` built its headers apart from `handle_get_object` and lacked `x-amz-meta-*` and `accept-ranges`. Both now use `object_headers`, so that a header added for one is there for the other. `test_head_object_returns_the_headers_of_get_object` compares the two on a versioned bucket. `HeadObject` still ignores `Range` and `PartNumber` ( TODO `s3-getobject-modifier-gaps` ).
