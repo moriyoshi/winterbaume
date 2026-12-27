@@ -9,7 +9,8 @@ pub mod views;
 pub mod wire;
 
 pub use execution::{
-    CodeSource, FunctionTarget, InvocationOutcome, InvokeRequest, LambdaExecutor, StubReason,
+    CodeSource, FunctionImage, FunctionTarget, InvocationOutcome, InvokeRequest, LambdaExecutor,
+    StubReason,
 };
 pub use handlers::LambdaService;
 pub use relaxations::{RELAXATIONS, RUN_ON_HOST_ARCHITECTURE};

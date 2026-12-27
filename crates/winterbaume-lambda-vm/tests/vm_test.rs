@@ -22,7 +22,9 @@ use std::sync::Arc;
 use aws_sdk_lambda::config::BehaviorVersion;
 use aws_sdk_lambda::operation::invoke::InvokeOutput;
 use aws_sdk_lambda::primitives::Blob;
-use aws_sdk_lambda::types::{Architecture, Environment, FunctionCode, LogType, Runtime};
+use aws_sdk_lambda::types::{
+    Architecture, Environment, FunctionCode, ImageConfig, LogType, PackageType, Runtime,
+};
 use base64::Engine as _;
 use serde_json::{Value, json};
 use winterbaume_core::MockAws;
@@ -557,6 +559,45 @@ async fn custom_runtime_runs_the_function_bootstrap() {
     assert_eq!(
         payload(&output),
         json!({"custom": true, "handler": "function.handler", "event": {"c": 1}})
+    );
+}
+
+/// A container-image function on an image that has no function of its own,
+/// so the runtime comes from the entry point.  Needs `public.ecr.aws`.
+#[tokio::test]
+async fn an_image_function_runs_its_entry_point() {
+    require_vm!();
+    let vm = vm_with(|c| c.with_function_registry("https://public.ecr.aws")).await;
+    let script = SHELL_BOOTSTRAP.replace("$_HANDLER", "$0 in $(pwd)");
+    vm.client
+        .create_function()
+        .function_name("image-fn")
+        .package_type(PackageType::Image)
+        .role(ROLE)
+        .timeout(30)
+        .architectures(host_architecture())
+        .image_config(
+            ImageConfig::builder()
+                .entry_point("/bin/sh")
+                .entry_point("-c")
+                .entry_point(script)
+                .command("argument")
+                .working_directory("/usr")
+                .build(),
+        )
+        .code(
+            FunctionCode::builder()
+                .image_uri("123456789012.dkr.ecr.us-east-1.amazonaws.com/lambda/provided:al2023")
+                .build(),
+        )
+        .send()
+        .await
+        .expect("create_function should succeed");
+    let output = invoke(&vm, "image-fn", json!({"c": 1})).await;
+    assert_eq!(output.function_error(), None, "log: {}", log_of(&output));
+    assert_eq!(
+        payload(&output),
+        json!({"custom": true, "handler": "argument in /usr", "event": {"c": 1}})
     );
 }
 

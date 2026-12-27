@@ -85,8 +85,10 @@ impl LambdaService {
     /// the configuration it was published with.  Such responses carry
     /// `x-winterbaume-lambda-execution: executed`.
     ///
-    /// Functions that cannot be run ( a container image, layers, code given
-    /// as an S3 location, or whatever the executor refuses ) keep getting the
+    /// Functions that cannot be run ( layers, code given as an S3 location, a
+    /// container image unless the executor
+    /// [supports them](LambdaExecutor::supports_images), or whatever else it
+    /// refuses ) keep getting the
     /// `{}` stub, marked with `x-winterbaume-lambda-execution: stub` and the
     /// reason in `x-winterbaume-lambda-stub-reason`.
     ///
@@ -1437,6 +1439,11 @@ impl LambdaService {
             let hash = hasher.finalize();
             let sha256 = base64::engine::general_purpose::STANDARD.encode(hash);
             (sha256, content.len() as i64)
+        } else if input.code.image_uri.is_some() {
+            // As `UpdateFunctionCode` does: a function created again may
+            // find another image behind the same tag.
+            let unique = uuid::Uuid::new_v4().to_string();
+            (crate::state::mock_code_sha256(&unique), 262144)
         } else {
             (crate::state::mock_code_sha256(name), 262144)
         };
@@ -1627,7 +1634,8 @@ impl LambdaService {
         let Some(target) = target else {
             return invoke_stub_response(stub_status, &version, StubReason::NoCode);
         };
-        if target.package_type == "Image" {
+        let is_image = target.package_type == "Image";
+        if is_image && !executor.supports_images() {
             return invoke_stub_response(
                 stub_status,
                 &version,
@@ -1637,7 +1645,7 @@ impl LambdaService {
         if !target.layers.is_empty() {
             return invoke_stub_response(stub_status, &version, StubReason::LayersUnsupported);
         }
-        if !target.has_code {
+        if !target.has_code && target.image.is_none() {
             return invoke_stub_response(stub_status, &version, StubReason::NoCode);
         }
         let payload = input.payload.unwrap_or_default();
@@ -1666,6 +1674,7 @@ impl LambdaService {
             environment: crate::execution::ordered(&target.environment),
             architecture: target.architecture,
             log_group: target.log_group,
+            image: target.image,
             code: CodeSource::new(blobs, &target.code_sha256),
         };
         if let Err(reason) = executor.prepare(&target).await {

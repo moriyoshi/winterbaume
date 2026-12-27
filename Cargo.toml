@@ -1027,6 +1027,7 @@ aws-smithy-runtime-api = "1"
 aws-smithy-types = "1"
 
 # Async
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 tokio = { version = "1", features = ["full"] }
 
 # HTTP
@@ -1049,6 +1050,10 @@ urlencoding = "2"
 duckdb = { version = "1" }
 papera = "0.1"
 
+# Amazon States Language query languages
+jsonata-rs = "0.16"
+jsonpath-rust = "1"
+
 # Utilities
 regex = "1"
 uuid = { version = "1", features = ["v4"] }
@@ -1056,6 +1061,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "serd
 tracing = "0.1"
 thiserror = "2"
 md-5 = "0.10"
+sha1 = "0.10"
 sha2 = "0.10"
 hmac = "0.12"
 base64 = "0.22"

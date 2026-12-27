@@ -415,12 +415,14 @@ fn oci_config(spec: &EnvSpec, dir: &Path) -> Result<Spec, OciSpecError> {
         ]
         .concat(),
     )?);
-    mounts.push(mount(
-        "/var/task",
-        "bind",
-        spec.code.clone().into(),
-        &strings(&["rbind", "ro", "nosuid", "nodev"]),
-    )?);
+    if let Some(code) = &spec.code {
+        mounts.push(mount(
+            "/var/task",
+            "bind",
+            code.into(),
+            &strings(&["rbind", "ro", "nosuid", "nodev"]),
+        )?);
+    }
     if spec.resolv_conf.is_some() {
         mounts.push(mount(
             "/etc/resolv.conf",
@@ -434,7 +436,7 @@ fn oci_config(spec: &EnvSpec, dir: &Path) -> Result<Spec, OciSpecError> {
         .terminal(false)
         .args(spec.args.clone())
         .env(env)
-        .cwd("/")
+        .cwd(&spec.cwd)
         .capabilities(
             LinuxCapabilitiesBuilder::default()
                 .bounding(capabilities.clone())
@@ -503,11 +505,12 @@ mod tests {
 
     #[test]
     fn the_oci_configuration_carries_the_environment() {
-        let spec = EnvSpec {
+        let mut spec = EnvSpec {
             id: "e1".into(),
             rootfs: "/mnt/cache/images/x/rootfs".into(),
-            code: "/mnt/cache/run/y/code/z".into(),
+            code: Some("/mnt/cache/run/y/code/z".into()),
             args: vec!["/bin/sh".into(), "-c".into(), "exit 0".into()],
+            cwd: "/work".into(),
             env: vec![("A".into(), "1".into()), ("B=C".into(), "dropped".into())],
             memory_mib: 256,
             vcpus: 2,
@@ -521,6 +524,7 @@ mod tests {
         assert_eq!(config["process"]["env"], serde_json::json!(["A=1"]));
         assert_eq!(config["root"]["path"], "/run/winterbaume/envs/e1/rootfs");
         assert_eq!(config["root"]["readonly"], true);
+        assert_eq!(config["process"]["cwd"], "/work");
         assert_eq!(config["linux"]["cgroupsPath"], "/winterbaume/e1");
         assert_eq!(
             config["linux"]["resources"]["memory"]["limit"],
@@ -544,6 +548,16 @@ mod tests {
             mounts
                 .iter()
                 .any(|m| m["destination"] == "/etc/resolv.conf")
+        );
+
+        // An image with its own code keeps its own /var/task.
+        spec.code = None;
+        let config = oci_config(&spec, Path::new("/run/winterbaume/envs/e1")).unwrap();
+        let mounts = config.mounts().as_ref().unwrap();
+        assert!(
+            !mounts
+                .iter()
+                .any(|m| m.destination() == Path::new("/var/task"))
         );
     }
 }

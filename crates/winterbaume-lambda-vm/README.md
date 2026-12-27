@@ -2,7 +2,7 @@
 
 Runs Lambda functions for [winterbaume](https://github.com/moriyoshi/winterbaume) in [libkrun](https://github.com/containers/libkrun) microVMs, booted from the stock AWS Lambda base images.
 
-`KrunExecutor` is a `winterbaume_lambda::LambdaExecutor`. Plugged into `winterbaume_lambda::LambdaService` with `with_code_execution`, it makes `Invoke` run the deployed ZIP package. Each execution environment runs on the base image of the function's runtime ( `public.ecr.aws/lambda/nodejs:22`, `.../python:3.13`, `.../provided:al2023`, ... ), with the package at `/var/task`. The image's own runtime interface client runs the handler, so handler loading, the `context` object and error documents match AWS.
+`KrunExecutor` is a `winterbaume_lambda::LambdaExecutor`. Plugged into `winterbaume_lambda::LambdaService` with `with_code_execution`, it makes `Invoke` run the deployed ZIP package. Each execution environment runs on the base image of the function's runtime ( `public.ecr.aws/lambda/nodejs:22`, `.../python:3.13`, `.../provided:al2023`, ... ), with the package at `/var/task`. The image's own runtime interface client runs the handler, so handler loading, the `context` object and error documents match AWS. A container-image function runs on its own image instead.
 
 Environments are containers in shared microVMs. The guest agent of each VM runs them with [youki](https://github.com/youki-dev/youki)'s `libcontainer`, each in namespaces of its own and limited by a cgroup to its function's `MemorySize`. One VM hosts environments of any functions: a VM is started when none has room, and one left empty for the warm TTL is stopped.
 
@@ -27,6 +27,8 @@ let lambda = LambdaService::new().with_code_execution(Arc::new(executor));
   - `WINTERBAUME_LAMBDA_VM_REQUIRE_AGENT=1` makes a missing agent a build error rather than a warning.
   - At run time the executor uses `KrunExecutorConfig::with_agent`, then the `WB_LAMBDA_VM_AGENT` variable, then `winterbaume-lambda-vm-agent` next to the helper or the running executable. It falls back to the embedded copy, which it writes once into its cache directory.
 - **Base images.** These come from `public.ecr.aws` ( pulled anonymously on first use and cached on disk; the cache needs a case-sensitive file system ), or from an image directory given with `KrunExecutorConfig::with_image_dir`. [`oci-client`](https://crates.io/crates/oci-client) pulls them, [`oci-spec`](https://crates.io/crates/oci-spec) reads image layouts and configurations, and [`ocirender`](https://crates.io/crates/ocirender) merges their layers into the cached tree.
+
+- **Images of container-image functions.** The registry in `ImageUri` is never contacted. They come from `<image dir>/functions/<repository>/<tag>/<arch>/`, or from the registry given with `KrunExecutorConfig::with_function_registry`, which takes the place of the host in `ImageUri`.
 
 Whatever is missing makes `Invoke` answer with the marked stub and a reason such as `libkrun-unavailable`, `vm-unavailable` or `image-unavailable`.
 

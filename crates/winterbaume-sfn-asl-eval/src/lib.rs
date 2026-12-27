@@ -1,8 +1,28 @@
+//! Amazon States Language: validation of definitions, and the parts of
+//! running them that need no service.
+//!
+//! [`validate`] checks a definition.  [`definition`] parses one into a form
+//! that can be run, [`flow`] works out what goes into and comes out of each
+//! state in either query language, and [`retry`] decides on retries.
+//! Nothing here waits, calls a service or keeps state; `winterbaume-sfn`
+//! does.
+
+pub mod choice;
+pub mod definition;
 pub mod error;
+pub mod flow;
+mod functions;
+pub mod intrinsics;
+pub mod jsonata;
+pub mod jsonpath;
 pub mod model;
 pub mod parse;
+pub mod retry;
 pub mod rules;
+pub mod runtime_error;
 mod validate;
+
+pub use functions::random;
 
 /// Options controlling validation behaviour.
 #[derive(Debug, Clone)]

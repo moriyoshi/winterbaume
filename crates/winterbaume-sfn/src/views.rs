@@ -1,6 +1,6 @@
 //! Serde-compatible view types for Step Functions state snapshots.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -9,9 +9,9 @@ use winterbaume_core::{StateChangeNotifier, StateViewError, StatefulService};
 use crate::handlers::SfnService;
 use crate::state::StepFunctionsState;
 use crate::types::{
-    Activity, CloudWatchLogsLogGroup, EncryptionConfiguration, HistoryEvent, LogDestination,
-    LoggingConfiguration, StateMachine, StateMachineAlias, StateMachineStatus, Tag, TaskToken,
-    TracingConfiguration,
+    Activity, CloudWatchLogsLogGroup, EncryptionConfiguration, EventDetails, HistoryEvent,
+    LogDestination, LoggingConfiguration, StateMachine, StateMachineAlias, StateMachineStatus, Tag,
+    TaskToken, TracingConfiguration,
 };
 
 /// Serializable view of the entire Step Functions state for one account/region.
@@ -137,6 +137,8 @@ pub struct HistoryEventView {
     pub timestamp: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub previous_event_id: Option<i64>,
+    #[serde(default)]
+    pub details: EventDetails,
 }
 
 /// Serializable view of a state machine alias.
@@ -217,6 +219,7 @@ impl From<&HistoryEvent> for HistoryEventView {
             event_type: e.event_type.clone(),
             timestamp: e.timestamp.to_rfc3339(),
             previous_event_id: e.previous_event_id,
+            details: e.details.clone(),
         }
     }
 }
@@ -369,6 +372,7 @@ impl From<HistoryEventView> for HistoryEvent {
             event_type: view.event_type,
             timestamp,
             previous_event_id: view.previous_event_id,
+            details: view.details,
         }
     }
 }
@@ -487,6 +491,10 @@ impl StatefulService for SfnService {
         let state = self.state.get(account_id, region);
         {
             let mut guard = state.write().await;
+            if let Some(engine) = &self.engine {
+                let prefix = format!("arn:aws:states:{region}:{account_id}:");
+                engine.forget(|execution_arn| execution_arn.starts_with(&prefix));
+            }
             *guard = StepFunctionsState::from(view);
         }
         self.notify_state_changed(account_id, region).await;
@@ -503,9 +511,17 @@ impl StatefulService for SfnService {
         {
             let mut guard = state.write().await;
             for (arn, sm_view) in view.state_machines {
-                guard
+                let replaced = guard
                     .state_machines
                     .insert(arn, StateMachine::from(sm_view));
+                if let (Some(engine), Some(replaced)) = (&self.engine, replaced) {
+                    let gone: HashSet<&str> = replaced
+                        .executions
+                        .iter()
+                        .map(|e| e.execution_arn.as_str())
+                        .collect();
+                    engine.forget(|execution_arn| gone.contains(execution_arn));
+                }
             }
             for (arn, activity_view) in view.activities {
                 guard.activities.insert(arn, Activity::from(activity_view));

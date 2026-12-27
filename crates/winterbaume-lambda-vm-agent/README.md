@@ -2,8 +2,8 @@
 
 The guest agent of `winterbaume-lambda-vm`. libkrun boots each Lambda microVM with it as the workload. It runs the VM's execution environments, each a container made with [youki](https://github.com/youki-dev/youki)'s `libcontainer`:
 
-- an overlay root of the function's base image ( read-only, shared ) and a private tmpfs, made read-only once its mounts are in place;
-- the deployment package bind-mounted read-only at `/var/task`, and a tmpfs `/tmp`;
+- an overlay root of the function's image ( read-only, shared ) and a private tmpfs, made read-only once its mounts are in place;
+- the deployment package, if the function has one, bind-mounted read-only at `/var/task`, and a tmpfs `/tmp`;
 - pid, mount, IPC, UTS, cgroup and network namespaces of its own, and a cgroup limiting memory and CPU;
 - the Lambda Runtime API and the AWS endpoint on the environment's own loopback, relayed to the host over vsock ( unless the VM has the host's network, whose guest sockets go to the host anyway ).
 

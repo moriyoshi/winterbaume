@@ -54,6 +54,18 @@ pub enum SfnError {
     StateMachineAliasMustBeUnique(String),
     #[error("State Machine Alias Does Not Exist: '{0}'")]
     StateMachineAliasDoesNotExist(String),
+    #[error("Task Timed Out: '{0}'")]
+    TaskTimedOut(String),
+    #[error("Invalid Output: {0}")]
+    InvalidOutput(String),
+    #[error("Invalid Token: '{0}'")]
+    InvalidToken(String),
+    #[error("Invalid State Machine Execution Input: '{0}'")]
+    InvalidExecutionInput(String),
+    #[error("Execution is not redrivable: '{0}'")]
+    ExecutionNotRedrivable(String),
+    #[error("This operation is not supported by this type of state machine: '{0}'")]
+    StateMachineTypeNotSupported(String),
 }
 
 impl StepFunctionsState {
@@ -198,6 +210,8 @@ impl StepFunctionsState {
             stop_date: None,
             input: Some(exec_input),
             output: None,
+            error: None,
+            cause: None,
             state_machine_arn: state_machine_arn.to_string(),
         };
 
@@ -205,8 +219,6 @@ impl StepFunctionsState {
         sm.executions.push(execution);
         let exec = sm.executions.last().unwrap();
         let exec_arn = exec.execution_arn.clone();
-        let _exec_input = exec.input.clone().unwrap_or_else(|| "{}".to_string());
-        let _role_arn = sm.role_arn.clone();
 
         // Generate default execution history events (matching moto behavior)
         let now = Utc::now();
@@ -216,24 +228,28 @@ impl StepFunctionsState {
                 event_type: "ExecutionStarted".to_string(),
                 timestamp: now,
                 previous_event_id: Some(0),
+                details: EventDetails::default(),
             },
             HistoryEvent {
                 id: 2,
                 event_type: "PassStateEntered".to_string(),
                 timestamp: now,
                 previous_event_id: Some(0),
+                details: EventDetails::default(),
             },
             HistoryEvent {
                 id: 3,
                 event_type: "PassStateExited".to_string(),
                 timestamp: now,
                 previous_event_id: Some(2),
+                details: EventDetails::default(),
             },
             HistoryEvent {
                 id: 4,
                 event_type: "ExecutionSucceeded".to_string(),
                 timestamp: now,
                 previous_event_id: Some(3),
+                details: EventDetails::default(),
             },
         ];
         self.execution_history.insert(exec_arn.clone(), events);
@@ -246,7 +262,12 @@ impl StepFunctionsState {
             .unwrap())
     }
 
-    pub fn stop_execution(&mut self, execution_arn: &str) -> Result<&Execution, SfnError> {
+    pub fn stop_execution(
+        &mut self,
+        execution_arn: &str,
+        error: Option<&str>,
+        cause: Option<&str>,
+    ) -> Result<&Execution, SfnError> {
         for sm in self.state_machines.values_mut() {
             if let Some(exec) = sm
                 .executions
@@ -255,6 +276,8 @@ impl StepFunctionsState {
             {
                 exec.status = ExecutionStatus::Aborted;
                 exec.stop_date = Some(Utc::now());
+                exec.error = error.map(String::from);
+                exec.cause = cause.map(String::from);
                 let exec_arn = exec.execution_arn.clone();
                 return Ok(sm
                     .executions
@@ -264,6 +287,132 @@ impl StepFunctionsState {
             }
         }
         Err(SfnError::ExecutionDoesNotExist(execution_arn.to_string()))
+    }
+
+    // --- Executions that really run ( see `crate::engine` ) ---
+
+    /// Record a new execution that is about to run; or, when `name` is that
+    /// of a running execution with the same input, return that one.  Whether
+    /// the execution is new.
+    pub fn open_execution(
+        &mut self,
+        state_machine_arn: &str,
+        name: Option<&str>,
+        input: &str,
+        account_id: &str,
+        region: &str,
+    ) -> Result<(Execution, bool), SfnError> {
+        let sm = self
+            .state_machines
+            .get_mut(state_machine_arn)
+            .ok_or_else(|| not_found_error(state_machine_arn))?;
+        let unique = uuid::Uuid::new_v4().to_string();
+        let name = name.map_or_else(|| unique.clone(), String::from);
+        let prefix = format!("arn:aws:states:{region}:{account_id}");
+        let execution_arn = if sm.r#type == "EXPRESS" {
+            // Names of Express executions need not be unique.
+            format!("{prefix}:express:{}:{name}:{unique}", sm.name)
+        } else {
+            if let Some(existing) = sm.executions.iter().find(|e| e.name == name) {
+                return if existing.status == ExecutionStatus::Running
+                    && existing.input.as_deref() == Some(input)
+                {
+                    Ok((existing.clone(), false))
+                } else {
+                    Err(SfnError::ExecutionAlreadyExists(
+                        existing.execution_arn.clone(),
+                    ))
+                };
+            }
+            format!("{prefix}:execution:{}:{name}", sm.name)
+        };
+        let execution = Execution {
+            execution_arn: execution_arn.clone(),
+            name,
+            status: ExecutionStatus::Running,
+            start_date: Utc::now(),
+            stop_date: None,
+            input: Some(input.to_string()),
+            output: None,
+            error: None,
+            cause: None,
+            state_machine_arn: state_machine_arn.to_string(),
+        };
+        sm.executions.push(execution.clone());
+        self.execution_history.insert(execution_arn, Vec::new());
+        Ok((execution, true))
+    }
+
+    fn running_execution(&mut self, execution_arn: &str) -> Option<&mut Execution> {
+        self.state_machines
+            .values_mut()
+            .flat_map(|sm| &mut sm.executions)
+            .find(|e| e.execution_arn == execution_arn && e.status == ExecutionStatus::Running)
+    }
+
+    /// Append a history event; its id.  `None` when the execution is not
+    /// running ( any more ).
+    pub fn append_event(
+        &mut self,
+        execution_arn: &str,
+        event_type: &str,
+        previous_event_id: i64,
+        details: EventDetails,
+    ) -> Option<i64> {
+        self.running_execution(execution_arn)?;
+        let events = self
+            .execution_history
+            .entry(execution_arn.to_string())
+            .or_default();
+        let id = events.len() as i64 + 1;
+        events.push(HistoryEvent {
+            id,
+            event_type: event_type.to_string(),
+            timestamp: Utc::now(),
+            previous_event_id: Some(previous_event_id),
+            details,
+        });
+        Some(id)
+    }
+
+    /// End a running execution, with its last history event.  An execution
+    /// that has ended already stays as it is.  Whether this call ended it.
+    pub fn close_execution(
+        &mut self,
+        execution_arn: &str,
+        status: ExecutionStatus,
+        previous_event_id: i64,
+        output: Option<String>,
+        error: Option<String>,
+        cause: Option<String>,
+    ) -> bool {
+        let event_type = match status {
+            ExecutionStatus::Running => return false,
+            ExecutionStatus::Succeeded => "ExecutionSucceeded",
+            ExecutionStatus::Failed => "ExecutionFailed",
+            ExecutionStatus::TimedOut => "ExecutionTimedOut",
+            ExecutionStatus::Aborted => "ExecutionAborted",
+        };
+        let details = EventDetails {
+            output: output.clone(),
+            error: error.clone(),
+            cause: cause.clone(),
+            ..Default::default()
+        };
+        if self
+            .append_event(execution_arn, event_type, previous_event_id, details)
+            .is_none()
+        {
+            return false;
+        }
+        if let Some(execution) = self.running_execution(execution_arn) {
+            execution.status = status;
+            execution.stop_date = Some(Utc::now());
+            execution.output = output;
+            execution.error = error;
+            execution.cause = cause;
+        }
+        true
     }
 
     pub fn describe_execution(&self, execution_arn: &str) -> Result<&Execution, SfnError> {
@@ -410,8 +559,8 @@ impl StepFunctionsState {
     pub fn send_task_failure(
         &mut self,
         task_token: &str,
-        _error: Option<&str>,
-        _cause: Option<&str>,
+        error: Option<&str>,
+        cause: Option<&str>,
     ) -> Result<(), SfnError> {
         let token = self
             .task_tokens
@@ -427,6 +576,8 @@ impl StepFunctionsState {
             {
                 exec.status = ExecutionStatus::Failed;
                 exec.stop_date = Some(Utc::now());
+                exec.error = error.map(String::from);
+                exec.cause = cause.map(String::from);
                 return Ok(());
             }
         }

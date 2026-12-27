@@ -5,13 +5,15 @@ use std::sync::Arc;
 use chrono::Utc;
 use serde_json::json;
 use winterbaume_core::{
-    BackendState, MockRequest, MockResponse, MockService, StateChangeNotifier, default_account_id,
+    BackendState, DispatcherHandle, MockRequest, MockResponse, MockService, StateChangeNotifier,
+    default_account_id,
 };
 
+use crate::engine::Engine;
 use crate::state::{SfnError, StepFunctionsState};
 use crate::types::{
-    CloudWatchLogsLogGroup, EncryptionConfiguration, LogDestination, LoggingConfiguration, Tag,
-    TracingConfiguration,
+    CloudWatchLogsLogGroup, EncryptionConfiguration, EventDetails, HistoryEvent, LogDestination,
+    LoggingConfiguration, Tag, TracingConfiguration,
 };
 use crate::views::StepfunctionsStateView;
 use crate::wire;
@@ -19,15 +21,44 @@ use crate::wire;
 /// Step Functions service handler that processes awsJson1.0 protocol requests.
 pub struct SfnService {
     pub(crate) state: Arc<BackendState<StepFunctionsState>>,
-    pub(crate) notifier: StateChangeNotifier<StepfunctionsStateView>,
+    pub(crate) notifier: Arc<StateChangeNotifier<StepfunctionsStateView>>,
+    /// Runs executions, when that is enabled.
+    pub(crate) engine: Option<Arc<Engine>>,
 }
 
 impl SfnService {
     pub fn new() -> Self {
         Self {
             state: Arc::new(BackendState::new()),
-            notifier: StateChangeNotifier::new(),
+            notifier: Arc::new(StateChangeNotifier::new()),
+            engine: None,
         }
+    }
+
+    /// Run executions, instead of leaving them `RUNNING` for ever.
+    ///
+    /// `StartExecution` then interprets the state machine's definition, in
+    /// JSONata and JSONPath, in real time: `Wait` states and timeouts take as
+    /// long as they say.  Tasks can invoke Lambda functions ( `lambda:invoke`,
+    /// `lambda:invoke.waitForTaskToken` and function ARNs ); a Task with any
+    /// other resource fails.  The functions are those of the services behind
+    /// `services`, which is connected once they exist, and must really run (
+    /// `LambdaService::with_code_execution` ): a Task whose function answers
+    /// with Lambda's stub fails too.
+    ///
+    /// ```no_run
+    /// # use winterbaume_core::{DispatcherHandle, MockAws};
+    /// # use winterbaume_sfn::SfnService;
+    /// let services = DispatcherHandle::new();
+    /// let mock = MockAws::builder()
+    ///     .with_service(SfnService::new().with_execution(services.clone()))
+    ///     // ... and a LambdaService that runs code
+    ///     .build();
+    /// services.connect(mock.dispatcher());
+    /// ```
+    pub fn with_execution(mut self, services: DispatcherHandle) -> Self {
+        self.engine = Some(Arc::new(Engine::new(services, Arc::clone(&self.notifier))));
+        self
     }
 }
 
@@ -59,7 +90,7 @@ impl MockService for SfnService {
 
 impl SfnService {
     async fn dispatch(&self, request: MockRequest) -> MockResponse {
-        let region = winterbaume_core::auth::extract_region_from_uri(&request.uri);
+        let region = winterbaume_core::auth::extract_region(&request.uri, &request.headers);
         let account_id = default_account_id();
 
         // Extract action from X-Amz-Target header
@@ -265,6 +296,9 @@ impl SfnService {
         }
 
         let mut state = state.write().await;
+        if let Some(engine) = &self.engine {
+            engine.stop_all(&mut state, &input.state_machine_arn);
+        }
         match state.delete_state_machine(&input.state_machine_arn) {
             Ok(()) => {
                 let output = wire::DeleteStateMachineOutput {};
@@ -384,6 +418,28 @@ impl SfnService {
         let name = input.name.as_deref();
         let exec_input = input.input.as_deref();
 
+        if let Some(engine) = &self.engine {
+            let started = engine
+                .start(
+                    state,
+                    &input.state_machine_arn,
+                    name,
+                    exec_input,
+                    account_id,
+                    region,
+                )
+                .await;
+            return match started {
+                Ok((exec, _)) => {
+                    wire::serialize_start_execution_response(&wire::StartExecutionOutput {
+                        execution_arn: Some(exec.execution_arn),
+                        start_date: Some(exec.start_date.timestamp() as f64),
+                    })
+                }
+                Err(e) => sfn_error_response(&e),
+            };
+        }
+
         let mut state = state.write().await;
         match state.start_execution(
             &input.state_machine_arn,
@@ -416,8 +472,24 @@ impl SfnService {
             return json_error_response(400, "ValidationException", "Missing 'executionArn'");
         }
 
+        if let Some(engine) = &self.engine {
+            let stopped = engine
+                .stop(state, &input.execution_arn, input.error, input.cause)
+                .await;
+            return match stopped {
+                Ok(exec) => wire::serialize_stop_execution_response(&wire::StopExecutionOutput {
+                    stop_date: exec.stop_date.map(|d| d.timestamp() as f64),
+                }),
+                Err(e) => sfn_error_response(&e),
+            };
+        }
+
         let mut state = state.write().await;
-        match state.stop_execution(&input.execution_arn) {
+        match state.stop_execution(
+            &input.execution_arn,
+            input.error.as_deref(),
+            input.cause.as_deref(),
+        ) {
             Ok(exec) => {
                 let output = wire::StopExecutionOutput {
                     stop_date: Some(exec.stop_date.unwrap().timestamp() as f64),
@@ -474,8 +546,16 @@ impl SfnService {
         let state = state.read().await;
         match state.list_executions(state_machine_arn) {
             Ok(execs) => {
-                let entries: Vec<wire::ExecutionListItem> =
-                    execs.iter().map(|e| execution_to_list_item(e)).collect();
+                let entries: Vec<wire::ExecutionListItem> = execs
+                    .iter()
+                    .filter(|e| {
+                        input
+                            .status_filter
+                            .as_deref()
+                            .is_none_or(|status| status == e.status.as_str())
+                    })
+                    .map(|e| execution_to_list_item(e))
+                    .collect();
                 let output = wire::ListExecutionsOutput {
                     executions: Some(entries),
                     ..Default::default()
@@ -688,6 +768,17 @@ impl SfnService {
             return json_error_response(400, "ValidationException", "Missing 'output'");
         }
 
+        if let Some(engine) = &self.engine
+            && engine.knows_token(&input.task_token)
+        {
+            return match engine.task_success(&input.task_token, &input.output) {
+                Ok(()) => {
+                    wire::serialize_send_task_success_response(&wire::SendTaskSuccessOutput {})
+                }
+                Err(e) => sfn_error_response(&e),
+            };
+        }
+
         let mut state = state.write().await;
         match state.send_task_success(&input.task_token, &input.output) {
             Ok(()) => {
@@ -710,6 +801,17 @@ impl SfnService {
         if input.task_token.is_empty() {
             return json_error_response(400, "ValidationException", "Missing 'taskToken'");
         }
+        if let Some(engine) = &self.engine
+            && engine.knows_token(&input.task_token)
+        {
+            return match engine.task_failure(&input.task_token, input.error, input.cause) {
+                Ok(()) => {
+                    wire::serialize_send_task_failure_response(&wire::SendTaskFailureOutput {})
+                }
+                Err(e) => sfn_error_response(&e),
+            };
+        }
+
         let error = input.error.as_deref();
         let cause = input.cause.as_deref();
 
@@ -734,6 +836,17 @@ impl SfnService {
         };
         if input.task_token.is_empty() {
             return json_error_response(400, "ValidationException", "Missing 'taskToken'");
+        }
+
+        if let Some(engine) = &self.engine
+            && engine.knows_token(&input.task_token)
+        {
+            return match engine.task_heartbeat(&input.task_token) {
+                Ok(()) => {
+                    wire::serialize_send_task_heartbeat_response(&wire::SendTaskHeartbeatOutput {})
+                }
+                Err(e) => sfn_error_response(&e),
+            };
         }
 
         let mut state = state.write().await;
@@ -764,19 +877,54 @@ impl SfnService {
         let state = state.read().await;
         match state.get_execution_history(&input.execution_arn) {
             Ok(events) => {
-                let entries: Vec<wire::HistoryEvent> = events
-                    .iter()
-                    .map(|e| wire::HistoryEvent {
-                        id: Some(e.id),
-                        r#type: Some(e.event_type.clone()),
-                        timestamp: Some(e.timestamp.timestamp() as f64),
-                        previous_event_id: e.previous_event_id,
-                        ..Default::default()
-                    })
-                    .collect();
+                let reverse = input.reverse_order.unwrap_or(false);
+                let limit = match input.max_results.unwrap_or(0) {
+                    0 => 100,
+                    n @ 1..=1000 => n as usize,
+                    n => {
+                        return json_error_response(
+                            400,
+                            "ValidationException",
+                            &format!("'maxResults' must be from 0 to 1000, not {n}"),
+                        );
+                    }
+                };
+                // A token names the last event given, so that events appended
+                // between two calls do not shift the pages.
+                let direction = if reverse { "r" } else { "f" };
+                let last = match input.next_token.as_deref() {
+                    None => None,
+                    Some(token) => match token
+                        .strip_prefix(direction)
+                        .and_then(|id| id.parse::<i64>().ok())
+                    {
+                        Some(id) => Some(id),
+                        None => {
+                            return sfn_error_response(&SfnError::InvalidToken(token.to_string()));
+                        }
+                    },
+                };
+                let mut events = events;
+                if reverse {
+                    events.reverse();
+                }
+                events.retain(|e| {
+                    last.is_none_or(|last| if reverse { e.id < last } else { e.id > last })
+                });
+                let more = events.len() > limit;
+                events.truncate(limit);
+                let include_data = input.include_execution_data.unwrap_or(true);
                 let output = wire::GetExecutionHistoryOutput {
-                    events: Some(entries),
-                    ..Default::default()
+                    next_token: events
+                        .last()
+                        .filter(|_| more)
+                        .map(|e| format!("{direction}{}", e.id)),
+                    events: Some(
+                        events
+                            .into_iter()
+                            .map(|e| history_event_to_wire(e, include_data))
+                            .collect(),
+                    ),
                 };
                 wire::serialize_get_execution_history_response(&output)
             }
@@ -1276,6 +1424,17 @@ impl SfnService {
             return json_error_response(400, "ValidationException", "Missing 'executionArn'");
         }
 
+        if self.engine.is_some() {
+            // Going on from the state that failed is not implemented, and
+            // saying so is better than a RUNNING execution that does nothing.
+            let arn = input.execution_arn;
+            let error = match state.read().await.describe_execution(&arn) {
+                Ok(_) => SfnError::ExecutionNotRedrivable(arn),
+                Err(e) => e,
+            };
+            return sfn_error_response(&error);
+        }
+
         let mut state = state.write().await;
         match state.redrive_execution(&input.execution_arn) {
             Ok(()) => {
@@ -1288,9 +1447,65 @@ impl SfnService {
         }
     }
 
-    // STUB[no-engine]: StartSyncExecution requires actually running the state machine definition
-    //   through an ASL interpreter. The mock records the execution in state and immediately
-    //   returns SUCCEEDED with empty output without executing any states.
+    /// `StartSyncExecution` with execution enabled.
+    async fn run_sync_execution(
+        &self,
+        engine: &Arc<Engine>,
+        state: &Arc<tokio::sync::RwLock<StepFunctionsState>>,
+        input: &wire::StartSyncExecutionInput,
+        account_id: &str,
+        region: &str,
+    ) -> MockResponse {
+        let arn = &input.state_machine_arn;
+        let express = match state.read().await.describe_state_machine(arn) {
+            Ok(sm) => sm.r#type == "EXPRESS",
+            Err(e) => return sfn_error_response(&e),
+        };
+        if !express {
+            return sfn_error_response(&SfnError::StateMachineTypeNotSupported(arn.clone()));
+        }
+        let (exec, task) = match engine
+            .start(
+                state,
+                arn,
+                input.name.as_deref(),
+                input.input.as_deref(),
+                account_id,
+                region,
+            )
+            .await
+        {
+            Ok(started) => started,
+            Err(e) => return sfn_error_response(&e),
+        };
+        if let Some(task) = task {
+            // An execution that is stopped is aborted, which is an error here.
+            let _ = task.await;
+        }
+        let state = state.read().await;
+        // Its state machine may have been deleted meanwhile.
+        let exec = match state.describe_execution(&exec.execution_arn) {
+            Ok(exec) => exec,
+            Err(e) => return sfn_error_response(&e),
+        };
+        wire::serialize_start_sync_execution_response(&wire::StartSyncExecutionOutput {
+            execution_arn: Some(exec.execution_arn.clone()),
+            name: Some(exec.name.clone()),
+            state_machine_arn: Some(exec.state_machine_arn.clone()),
+            status: Some(exec.status.as_str().to_string()),
+            start_date: Some(exec.start_date.timestamp() as f64),
+            stop_date: exec.stop_date.map(|d| d.timestamp() as f64),
+            input: exec.input.clone(),
+            output: exec.output.clone(),
+            error: exec.error.clone(),
+            cause: exec.cause.clone(),
+            ..Default::default()
+        })
+    }
+
+    // STUB[no-engine]: unless execution is enabled ( `with_execution` ), the definition is not
+    //   run: the mock records the execution in state and immediately returns SUCCEEDED with
+    //   empty output.
     async fn handle_start_sync_execution(
         &self,
         state: &Arc<tokio::sync::RwLock<StepFunctionsState>>,
@@ -1307,6 +1522,12 @@ impl SfnService {
         }
         let name = input.name.as_deref();
         let exec_input = input.input.as_deref();
+
+        if let Some(engine) = &self.engine {
+            return self
+                .run_sync_execution(engine, state, &input, account_id, region)
+                .await;
+        }
 
         let mut state = state.write().await;
         match state.start_execution(
@@ -1375,8 +1596,187 @@ fn execution_to_describe_output(exec: &crate::types::Execution) -> wire::Describ
         stop_date: exec.stop_date.map(|d| d.timestamp() as f64),
         input: exec.input.clone(),
         output: exec.output.clone(),
+        error: exec.error.clone(),
+        cause: exec.cause.clone(),
         ..Default::default()
     }
+}
+
+/// `include_data` false leaves out the inputs and outputs.
+fn history_event_to_wire(event: &HistoryEvent, include_data: bool) -> wire::HistoryEvent {
+    let mut d = event.details.clone();
+    if !include_data {
+        d.input = None;
+        d.output = None;
+        d.assigned_variables = None;
+    }
+    let truncated = |data: &Option<String>| {
+        data.as_ref()
+            .map(|_| wire::HistoryEventExecutionDataDetails {
+                truncated: Some(false),
+            })
+    };
+    let (input_details, output_details) = (truncated(&d.input), truncated(&d.output));
+    let mut out = wire::HistoryEvent {
+        id: Some(event.id),
+        r#type: Some(event.event_type.clone()),
+        timestamp: Some(event.timestamp.timestamp_millis() as f64 / 1000.0),
+        previous_event_id: event.previous_event_id,
+        ..Default::default()
+    };
+    // Events of executions that are not run have no details.
+    if event.details == EventDetails::default() {
+        return out;
+    }
+    match event.event_type.as_str() {
+        "ExecutionStarted" => {
+            out.execution_started_event_details = Some(wire::ExecutionStartedEventDetails {
+                input: d.input,
+                input_details,
+                role_arn: d.role_arn,
+                ..Default::default()
+            });
+        }
+        "ExecutionSucceeded" => {
+            out.execution_succeeded_event_details = Some(wire::ExecutionSucceededEventDetails {
+                output: d.output,
+                output_details,
+            });
+        }
+        "ExecutionFailed" => {
+            out.execution_failed_event_details = Some(wire::ExecutionFailedEventDetails {
+                cause: d.cause,
+                error: d.error,
+            });
+        }
+        "ExecutionAborted" => {
+            out.execution_aborted_event_details = Some(wire::ExecutionAbortedEventDetails {
+                cause: d.cause,
+                error: d.error,
+            });
+        }
+        "EvaluationFailed" => {
+            out.evaluation_failed_event_details = Some(wire::EvaluationFailedEventDetails {
+                cause: d.cause,
+                error: d.error,
+                state: d.name,
+                ..Default::default()
+            });
+        }
+        "TaskScheduled" => {
+            out.task_scheduled_event_details = Some(wire::TaskScheduledEventDetails {
+                heartbeat_in_seconds: d.heartbeat_in_seconds,
+                parameters: d.input,
+                region: d.region,
+                resource: d.resource,
+                resource_type: d.resource_type,
+                timeout_in_seconds: d.timeout_in_seconds,
+                ..Default::default()
+            });
+        }
+        "TaskStarted" => {
+            out.task_started_event_details = Some(wire::TaskStartedEventDetails {
+                resource: d.resource,
+                resource_type: d.resource_type,
+            });
+        }
+        "TaskSubmitted" => {
+            out.task_submitted_event_details = Some(wire::TaskSubmittedEventDetails {
+                output: d.output,
+                output_details,
+                resource: d.resource,
+                resource_type: d.resource_type,
+            });
+        }
+        "TaskSucceeded" => {
+            out.task_succeeded_event_details = Some(wire::TaskSucceededEventDetails {
+                output: d.output,
+                output_details,
+                resource: d.resource,
+                resource_type: d.resource_type,
+            });
+        }
+        "TaskFailed" => {
+            out.task_failed_event_details = Some(wire::TaskFailedEventDetails {
+                cause: d.cause,
+                error: d.error,
+                resource: d.resource,
+                resource_type: d.resource_type,
+            });
+        }
+        "TaskTimedOut" => {
+            out.task_timed_out_event_details = Some(wire::TaskTimedOutEventDetails {
+                cause: d.cause,
+                error: d.error,
+                resource: d.resource,
+                resource_type: d.resource_type,
+            });
+        }
+        "LambdaFunctionScheduled" => {
+            out.lambda_function_scheduled_event_details =
+                Some(wire::LambdaFunctionScheduledEventDetails {
+                    input: d.input,
+                    input_details,
+                    resource: d.resource,
+                    timeout_in_seconds: d.timeout_in_seconds,
+                    ..Default::default()
+                });
+        }
+        "LambdaFunctionSucceeded" => {
+            out.lambda_function_succeeded_event_details =
+                Some(wire::LambdaFunctionSucceededEventDetails {
+                    output: d.output,
+                    output_details,
+                });
+        }
+        "LambdaFunctionFailed" => {
+            out.lambda_function_failed_event_details =
+                Some(wire::LambdaFunctionFailedEventDetails {
+                    cause: d.cause,
+                    error: d.error,
+                });
+        }
+        "LambdaFunctionTimedOut" => {
+            out.lambda_function_timed_out_event_details =
+                Some(wire::LambdaFunctionTimedOutEventDetails {
+                    cause: d.cause,
+                    error: d.error,
+                });
+        }
+        "MapStateStarted" => {
+            out.map_state_started_event_details =
+                Some(wire::MapStateStartedEventDetails { length: d.length });
+        }
+        kind if kind.starts_with("MapIteration") => {
+            let details = Some(wire::MapIterationEventDetails {
+                index: d.index,
+                name: d.name,
+            });
+            match kind {
+                "MapIterationStarted" => out.map_iteration_started_event_details = details,
+                "MapIterationSucceeded" => out.map_iteration_succeeded_event_details = details,
+                _ => out.map_iteration_failed_event_details = details,
+            }
+        }
+        kind if kind.ends_with("StateEntered") => {
+            out.state_entered_event_details = Some(wire::StateEnteredEventDetails {
+                input: d.input,
+                input_details,
+                name: d.name,
+            });
+        }
+        kind if kind.ends_with("StateExited") => {
+            out.state_exited_event_details = Some(wire::StateExitedEventDetails {
+                assigned_variables: d.assigned_variables,
+                name: d.name,
+                output: d.output,
+                output_details,
+                ..Default::default()
+            });
+        }
+        _ => {}
+    }
+    out
 }
 
 fn execution_to_list_item(exec: &crate::types::Execution) -> wire::ExecutionListItem {
@@ -1469,6 +1869,12 @@ fn sfn_error_response(err: &SfnError) -> MockResponse {
         SfnError::MapRunDoesNotExist(_) => (400, "ResourceNotFound"),
         SfnError::StateMachineAliasMustBeUnique(_) => (400, "StateMachineAliasMustBeUnique"),
         SfnError::StateMachineAliasDoesNotExist(_) => (400, "ResourceNotFound"),
+        SfnError::TaskTimedOut(_) => (400, "TaskTimedOut"),
+        SfnError::InvalidOutput(_) => (400, "InvalidOutput"),
+        SfnError::InvalidToken(_) => (400, "InvalidToken"),
+        SfnError::InvalidExecutionInput(_) => (400, "InvalidExecutionInput"),
+        SfnError::ExecutionNotRedrivable(_) => (400, "ExecutionNotRedrivable"),
+        SfnError::StateMachineTypeNotSupported(_) => (400, "StateMachineTypeNotSupported"),
     };
     json_error_response(status, error_type, &err.to_string())
 }

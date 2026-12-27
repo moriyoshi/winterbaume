@@ -3130,3 +3130,52 @@ Release PR #94 ( 239 crates: `winterbaume-s3` v3.0.0, `winterbaume-lambda` v4.0.
 - **`batch --crates` refused the release merge commit.** With the manifests already at their versions and a clean tree, HEAD ( the merge commit ) is not a release commit of its own, which `batch` treated as an ambiguous resume. Fixed: when the run bumped nothing and the tree is clean, the versions are already committed and `batch` publishes as committed ( `unrelated_head_action` ). A clean tree after a bump in the same run stays an error.
 
 The 239 signed tags went up one push each; `winterbaume-server-v0.2.12` started release run 47044800233. Tests: `topo_sort` with optional, build and dev dependencies; sparse-index paths and parsing; the `batch` decision. A `batch` dry run over the real workspace now orders core, Lambda, S3, the new crate, the umbrella, then the server.
+
+## 2026-12-27: Step Functions executions run ( issue #97, stages 1 and 2 )
+
+`SfnService::with_execution` and `--sfn-execute` run state machines, in JSONata and JSONPath, with Lambda Tasks and task tokens. The default is as before: executions stay `RUNNING`. Semantics, sources and open points are in `services/sfn.md`, "Execution Semantics".
+
+- **Split.** `winterbaume-sfn-asl-eval` gained the evaluation ( definition, JSONata, JSONPath, intrinsic functions, Choice rules, retry, and what goes into and out of a state ), all synchronous. `winterbaume-sfn/src/engine/` waits, invokes and records.
+- **Parallel and Map use `FuturesUnordered`, not tasks.** Dropping it ends the siblings of a failed branch at once and synchronously, so none of them can record an event after `ParallelStateFailed`. An aborted tokio task could.
+- **One end per execution.** `close_execution` and `append_event` act on a running execution only, under the state lock. An interpreter whose execution was stopped or deleted finds that out at its next event, whatever the race.
+- **Invocations are tasks of their own.** A Task that times out, or an execution that is stopped, does not kill the function, as in AWS. This also lets a function call back with its token and go on running.
+- **Tokens** are opened before the function is invoked, and remembered when closed, because AWS answers `TaskTimedOut` for an old token and `TaskDoesNotExist` for an unknown one.
+- **`jsonpath-rust` follows RFC 9535, AWS does not.** `$.delivery-partner` is valid in ASL. `jsonpath.rs` therefore splits paths itself and hands over only those with wildcards, slices, filters or descent, rewritten in bracket notation.
+- **`jsonata-rs` built-ins cannot be replaced by a registered function**, but a variable shadows them. `$eval` is hidden that way, and `$random` given its seed.
+- **`DispatcherHandle`** ( `winterbaume-core` ) is the connect-later handle that `AwsEndpoint` of `winterbaume-lambda-vm` had to itself; `AwsEndpoint` now wraps it.
+- **Breaking for direct users of the crate:** public fields were added to `types::Execution` ( `error`, `cause` ) and `types::HistoryEvent` ( `details` ), and `StepFunctionsState::stop_execution` takes the error and cause.
+- **Region in server mode.** The service took its region from the host name only, so everything sent to a local server was in `us-east-1`. It now uses `auth::extract_region`, which falls back to the signature. Other services still call `extract_region_from_uri`.
+- **Still to do:** stage 3, container-image Lambda functions.
+
+## 2026-12-27: Container-image Lambda functions run ( issue #97, stage 3 )
+
+`KrunExecutor` runs `PackageType: Image` functions. Details are in `services/lambda.md`, "Code execution".
+
+- **Where images come from.** Never from the registry in `ImageUri`. The image directory gained `functions/<repository>/<tag>/<arch>/`, which takes `docker save` output of Docker 25 and later as it is, and `--lambda-function-registry` names a registry to use in place of the host.
+- **A tag is resolved per code revision, not per time.** The 24-hour trust of base image tags would hide a newly pushed image. The mock `CodeSha256` was derived from the function's name on creation, which would have hidden one behind a function deleted and created again; it is now unique for image functions.
+- **No shell.** ZIP functions start through `/bin/sh`, which changes directory and picks a bootstrap. A function's image may have no shell, so the working directory is part of `EnvSpec`. `PATH` gets Docker's default when the image sets none, because `libcontainer` refuses to start anything without it.
+- **Architecture.** An image that states another architecture is refused as `architecture-unsupported`; otherwise it would fail in the VM with an exec format error. `Architectures` defaults to `x86_64`, so this is easy to run into on arm64.
+- **Guest protocol 2.** An agent given with `--lambda-agent` must be rebuilt.
+- **Breaking for direct users of `winterbaume-lambda`:** `state::ExecutionTarget` has a new public field, `image`. For `winterbaume-lambda-vm`, `ImageRef.digest`, `ImageConfig.architecture`, `EnvSpec.cwd` and an optional `EnvSpec.code`.
+- **Verified** with the fake VM helper, the agent's unit tests on the host's target, and a state machine invoking an image function on a real server ( the VM faked, the image from `docker save` ). Not verified in a real microVM.
+- **Do not run two `cargo` commands at once in one session.** They share a target directory; `rustdoc` read a half-replaced dependency and crashed with an internal compiler error.
+
+## 2026-12-27: Container-image Lambda functions verified in real microVMs ( issue #97, stage 3 )
+
+This supersedes "Not verified in a real microVM" in the entry above.
+
+- **Result.** All 35 tests of `winterbaume-lambda-vm/tests/vm_test.rs` pass on the aarch64 host ( libkrun 1.19.8, libkrunfw 5.6.4 ), including `an_image_function_runs_its_entry_point` and the runtime matrix with guest protocol 2. The new test passes with an agent given by `WB_LAMBDA_VM_AGENT` and with the embedded one.
+- **libkrun was on the host all along.** The 2026-11-28 build is in `.agents-workspace/tmp/krun/prefix`, outside the loader's path, so `vm_test.rs` fails with `LibkrunUnavailable` unless told where it is: `WB_LAMBDA_VM_TEST_LIBKRUN=<prefix>/lib64/libkrun.so.1` and `LD_LIBRARY_PATH=<prefix>/lib/aarch64-linux-gnu` ( libkrunfw is not next to libkrun there ).
+- **The musl target without changing the user's toolchain.** Install it under a scratch `RUSTUP_HOME`, and pass that to `cargo.sh`.
+
+## 2026-12-27: Self-review of issue #97 before landing
+
+Defects found and fixed, each with a regression test:
+
+- **Old image after `UpdateFunctionCode`.** When the function registry did not answer, the cached image was used, and then kept for the whole code revision. It is now an error, which is asked for again.
+- **Restore and merge left interpreters running.** Execution ARNs are made of names, so an old interpreter could write into a new execution of the same name. The engine now gives such executions up. Aborting a task is not enough, since it may be past its last await, so every write also checks under the state lock that its task is still the one that runs the execution.
+- **Stack overflow in JSONata.** 500 levels through `$map` need more than the 2 MiB of a tokio worker in a debug build. Expressions are evaluated on a thread with a 64 MiB stack. Recursion the library does not count remains ( TODO `sfn-jsonata-uncounted-recursion` ).
+- **JSONPath filters** refused names with a hyphen, and `IsPresent` took any invalid path as absent.
+- **The history limit** ended Express executions too.
+- **Names of variables.** `$plain` was shadowed next to `$random`, and variables named like a Step Functions function ( `$range`, `$hash` ) lost to it.
+- **Task tokens** were kept for ever; now the latest 10,000 closed ones are.

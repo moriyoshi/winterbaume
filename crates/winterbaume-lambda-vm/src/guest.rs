@@ -14,7 +14,7 @@ use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
 
 /// Version of this protocol; the executor refuses an agent with another.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// Vsock port of the Lambda Runtime API.  A connection starts with the
 /// environment's id and a newline; the HTTP exchange follows.
@@ -40,13 +40,16 @@ pub fn share_mount_point(tag: &str) -> String {
 pub struct EnvSpec {
     /// Unique within the VM; safe as a file name.
     pub id: String,
-    /// Guest path of the base image's root file system ( read-only ).
+    /// Guest path of the image's root file system ( read-only ).
     pub rootfs: String,
     /// Guest path of the unpacked deployment package, mounted read-only at
-    /// `/var/task`.
-    pub code: String,
+    /// `/var/task`.  `None` for a container-image function, whose image has
+    /// its code.
+    pub code: Option<String>,
     /// The runtime process: program and arguments.
     pub args: Vec<String>,
+    /// Its working directory, absolute.
+    pub cwd: String,
     /// Its complete environment.
     pub env: Vec<(String, String)>,
     /// cgroup memory limit.
