@@ -1,5 +1,13 @@
 # Changelog
 
+## v3.0.1 - 2026-12-28
+
+### Fixed
+- `HeadObject` returns user metadata ( `x-amz-meta-*` ) and `accept-ranges`, as `GetObject` does (#96, #100).
+
+### Internal
+- Also picks up `winterbaume-core` v0.3.4.
+
 ## v3.0.0 - 2026-12-01
 
 ### Added

@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.5.1 - 2026-12-28
+
+### Internal
+- Dependency-only release for `winterbaume-core` v0.3.4 and `winterbaume-s3` v3.0.1; no change to this crate's own code.
+
 ## v0.5.0 - 2026-12-01
 
 ### Changed

@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.3.4 - 2026-12-28
+
+### Added
+- `DispatcherHandle`: a `RequestDispatcher` that is connected later, for services that call others and are built before the mock environment exists (#97, #99).
+- `auth::extract_function_url` and `auth::FunctionUrlHost` recognise the host of a Lambda function URL, `<url-id>.lambda-url.<region>.on.aws` or the same under `.localhost` (#102, #105).
+
+### Changed
+- `MockAwsClient` sends requests to function URLs to Lambda, whatever their path, query and signature. They used to reach S3 (#102, #105).
+
 ## v0.3.3 - 2026-12-01
 
 ### Added

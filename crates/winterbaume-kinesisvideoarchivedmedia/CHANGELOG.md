@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.3.5 - 2026-12-28
+
+### Internal
+- Dependency-only release for `winterbaume-core` v0.3.4 and `winterbaume-kinesisvideo` v0.3.5; no change to this crate's own code.
+
 ## v0.3.4 - 2026-12-01
 
 ### Internal

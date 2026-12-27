@@ -1,5 +1,24 @@
 # Changelog
 
+## v5.0.0 - 2026-12-28
+
+### Added
+- Function URLs run the function when code execution is on. The function gets AWS's payload format 2.0 event, and its result becomes the HTTP response, with cookies, base64 bodies and the URL's CORS settings. `AWS_IAM` needs a signed request; `NONE` needs a resource policy that lets everybody call both `lambda:InvokeFunctionUrl` and `lambda:InvokeFunction`, else the answer is 403. What cannot be run is a 501 with the stub headers (#102, #105).
+- SQS event source mappings poll their queue and invoke the function, with `LambdaService::with_event_sources`. `BatchSize`, `MaximumBatchingWindowInSeconds`, `ScalingConfig.MaximumConcurrency` and `ReportBatchItemFailures` apply (#103, #104).
+- Container-image functions: `FunctionImage`, `FunctionTarget::image` and `LambdaExecutor::supports_images`. Executors that do not support them keep the `image-function-unsupported` stub (#97, #99).
+
+### Changed
+- Breaking: `state::ExecutionTarget` has a new public field, `image`, so struct literals no longer compile (#99).
+
+### Fixed
+- An event source mapping keeps the version or alias of its `FunctionName`; an unknown one is refused, as is an unknown function on `UpdateEventSourceMapping` (#104).
+- `CreateEventSourceMapping` returns the default `BatchSize` (#104).
+- The function URL operations honour `Qualifier`, so an alias has a URL of its own, and `ListFunctionUrlConfigs` lists only the function's URLs (#105).
+- `CodeSha256` of a container-image function changes with each code update, also after the function is deleted and created again (#99).
+
+### Internal
+- Also picks up `winterbaume-core` v0.3.4.
+
 ## v4.0.0 - 2026-12-01
 
 ### Added

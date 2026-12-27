@@ -10905,7 +10905,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "winterbaume-accessanalyzer",
  "winterbaume-account",
@@ -11125,7 +11125,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-accessanalyzer"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11144,7 +11144,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-account"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11163,7 +11163,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-acm"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11186,7 +11186,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-acmpca"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11209,7 +11209,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-aiops"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11230,7 +11230,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-amp"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11251,7 +11251,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-amplify"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11272,7 +11272,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-amplifybackend"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11292,7 +11292,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-amplifyuibuilder"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11313,7 +11313,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-apigateway"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11334,7 +11334,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-apigatewaymanagement"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11355,7 +11355,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-apigatewayv2"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11375,7 +11375,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-appconfig"
-version = "2.0.4"
+version = "2.0.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11394,7 +11394,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-appconfigdata"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11416,7 +11416,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-appfabric"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11437,7 +11437,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-appflow"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11458,7 +11458,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-appintegrations"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11479,7 +11479,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-applicationautoscaling"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11500,7 +11500,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-applicationcostprofiler"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11521,7 +11521,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-applicationdiscoveryservice"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11542,7 +11542,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-applicationinsights"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11563,7 +11563,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-applicationsignals"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11584,7 +11584,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-appmesh"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11605,7 +11605,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-apprunner"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11626,7 +11626,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-appsync"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11646,7 +11646,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-arczonalshift"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11667,7 +11667,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-artifact"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11688,7 +11688,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-athena"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11709,7 +11709,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-auditmanager"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11729,7 +11729,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-autoscaling"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11752,7 +11752,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-autoscalingplans"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11773,7 +11773,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-backup"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11793,7 +11793,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-backupgateway"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11814,7 +11814,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-backupsearch"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11835,7 +11835,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-batch"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11857,7 +11857,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-bcmdashboards"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11878,7 +11878,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-bcmdataexports"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11899,7 +11899,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-bcmrecommendedactions"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11918,7 +11918,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-bedrock"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11955,7 +11955,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-bedrockagent"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11978,7 +11978,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-billing"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -11998,7 +11998,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-braket"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12019,7 +12019,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-budgets"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12038,7 +12038,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-chatbot"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12058,7 +12058,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-chimesdkmeetings"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12079,7 +12079,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-cloud9"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12100,7 +12100,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-cloudcontrol"
-version = "1.2.3"
+version = "1.2.4"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12125,7 +12125,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-clouddirectory"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12146,7 +12146,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-cloudformation"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12168,7 +12168,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-cloudfront"
-version = "1.1.3"
+version = "1.1.4"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12192,7 +12192,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-cloudfrontkeyvaluestore"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12213,7 +12213,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-cloudhsmv2"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12233,7 +12233,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-cloudsearchdomain"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12253,7 +12253,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-cloudtrail"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12274,7 +12274,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-cloudtraildata"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12294,7 +12294,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-cloudwatch"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12318,7 +12318,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-cloudwatchlogs"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12339,7 +12339,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-codeartifact"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12359,7 +12359,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-codebuild"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12381,7 +12381,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-codecommit"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12402,7 +12402,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-codedeploy"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12423,7 +12423,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-codegurureviewer"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12444,7 +12444,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-codegurusecurity"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12465,7 +12465,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-codepipeline"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12486,7 +12486,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-codestarnotifications"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12507,7 +12507,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-cognitoidentity"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12529,7 +12529,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-cognitoidentityprovider"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12550,7 +12550,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-cognitosync"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12571,7 +12571,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-comprehend"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12592,7 +12592,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-config"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12613,7 +12613,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-connect"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12635,7 +12635,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-connectcampaigns"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12656,7 +12656,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-connectcontactlens"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12675,7 +12675,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-connectparticipant"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12696,7 +12696,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-controlcatalog"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12716,7 +12716,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-core"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12736,7 +12736,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-costandusagereport"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12755,7 +12755,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-costexplorer"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12774,7 +12774,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-costoptimizationhub"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12793,7 +12793,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-databasemigration"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12814,7 +12814,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-databrew"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12834,7 +12834,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-datapipeline"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12855,7 +12855,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-datasync"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12876,7 +12876,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-dax"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12896,7 +12896,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-directconnect"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12917,7 +12917,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-directory"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12938,7 +12938,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-dlm"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12959,7 +12959,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-dsql"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -12981,7 +12981,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-dynamodb"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13003,7 +13003,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-dynamodb-redis"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "aws-config",
  "aws-sdk-dynamodb",
@@ -13020,7 +13020,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-dynamodbstreams"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13118,7 +13118,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-ebs"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13140,7 +13140,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-ec2"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13158,7 +13158,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-ec2-generated"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "quick-xml",
  "serde",
@@ -13168,7 +13168,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-ec2instanceconnect"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13188,7 +13188,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-ecr"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13211,7 +13211,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-ecs"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13232,7 +13232,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-efs"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13253,7 +13253,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-eks"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13275,7 +13275,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-elasticache"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13296,7 +13296,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-elasticbeanstalk"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13318,7 +13318,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-elasticloadbalancing"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13339,7 +13339,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-elasticloadbalancingv2"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13362,7 +13362,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-emr"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13383,7 +13383,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-emrcontainers"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13405,7 +13405,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-emrserverless"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13429,7 +13429,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-eventbridge"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13450,7 +13450,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-firehose"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13471,7 +13471,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-fis"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13490,7 +13490,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-forecast"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13511,7 +13511,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-freetier"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13532,7 +13532,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-fsx"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13554,7 +13554,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-glacier"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13578,7 +13578,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-glue"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13599,7 +13599,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-greengrass"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13620,7 +13620,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-guardduty"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13642,7 +13642,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-iam"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13674,7 +13674,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-identitystore"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13694,7 +13694,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-inspector2"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13715,7 +13715,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-iot"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13736,7 +13736,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-iotdataplane"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13758,7 +13758,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-ivs"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13776,7 +13776,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-kafka"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13796,7 +13796,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-keyspaces"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13818,7 +13818,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-kinesis"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13842,7 +13842,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-kinesisanalyticsv2"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13863,7 +13863,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-kinesisvideo"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13885,7 +13885,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-kinesisvideoarchivedmedia"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13909,7 +13909,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-kms"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "aes-gcm",
  "aws-config",
@@ -13936,7 +13936,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-lakeformation"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13955,7 +13955,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-lambda"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -13983,7 +13983,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-lambda-vm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aws-config",
  "aws-sdk-dynamodb",
@@ -14028,7 +14028,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-lexmodelsv2"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14050,7 +14050,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-macie2"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14072,7 +14072,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-managedblockchain"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14094,7 +14094,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-marketplacemetering"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14115,7 +14115,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-mediaconnect"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14137,7 +14137,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-medialive"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14160,7 +14160,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-mediapackage"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14181,7 +14181,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-mediapackagev2"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14202,7 +14202,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-mediastore"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14224,7 +14224,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-mediastoredata"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14244,7 +14244,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-memorydb"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14265,7 +14265,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-mq"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14286,7 +14286,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-neptune"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14308,7 +14308,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-networkfirewall"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14329,7 +14329,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-networkmanager"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14349,7 +14349,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-opensearch"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14368,7 +14368,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-opensearchserverless"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14388,7 +14388,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-organizations"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14409,7 +14409,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-osis"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14431,7 +14431,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-outposts"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14449,7 +14449,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-panorama"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14478,7 +14478,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-pcaconnectorscep"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14499,7 +14499,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-personalize"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14520,7 +14520,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-personalizeevents"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14540,7 +14540,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-personalizeruntime"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14560,7 +14560,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-pi"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14581,7 +14581,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-pinpoint"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14604,7 +14604,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-pinpointsmsvoice"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14624,7 +14624,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-pipes"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14645,7 +14645,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-polly"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14666,7 +14666,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-pricing"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14686,7 +14686,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-quicksight"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14708,7 +14708,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-ram"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14729,7 +14729,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-rbin"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14750,7 +14750,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-rds"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14772,7 +14772,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-rdsdata"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14792,7 +14792,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-redshift"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14813,7 +14813,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-redshiftdata"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14834,7 +14834,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-rekognition"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14855,7 +14855,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-resiliencehub"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14877,7 +14877,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-resourcegroups"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14897,7 +14897,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-resourcegroupstagging"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14916,7 +14916,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-rolesanywhere"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14938,7 +14938,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-route53"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14960,7 +14960,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-route53domains"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -14981,7 +14981,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-route53recoverycluster"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15001,7 +15001,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-route53resolver"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15022,7 +15022,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-s3"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15050,7 +15050,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-s3control"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15074,7 +15074,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-s3files"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15091,7 +15091,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-s3outposts"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15112,7 +15112,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-s3tables"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15133,7 +15133,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-s3vectors"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15154,7 +15154,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-sagemaker"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15175,7 +15175,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-sagemakermetrics"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15196,7 +15196,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-sagemakerruntime"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15219,7 +15219,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-savingsplans"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15240,7 +15240,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-scheduler"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15263,7 +15263,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-secretsmanager"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15284,7 +15284,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-securityhub"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15305,7 +15305,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-server"
-version = "0.2.12"
+version = "0.2.13"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15558,7 +15558,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-servicecatalog"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15579,7 +15579,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-servicecatalogappregistry"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15601,7 +15601,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-servicediscovery"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15622,7 +15622,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-servicequotas"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15641,7 +15641,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-ses"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15664,7 +15664,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-sesv2"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15686,7 +15686,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-sfn"
-version = "0.2.4"
+version = "0.3.0"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15711,7 +15711,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-sfn-asl-eval"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -15728,7 +15728,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-shield"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15749,7 +15749,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-signer"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15771,7 +15771,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-simpledbv2"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15792,7 +15792,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-simspaceweaver"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15813,7 +15813,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-snowdevicemanagement"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15834,7 +15834,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-sns"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15857,7 +15857,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-sqlengine-duckdb"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15874,7 +15874,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-sqs"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15896,7 +15896,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-sqs-redis"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "aws-config",
  "aws-sdk-sqs",
@@ -15914,7 +15914,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-ssm"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15935,7 +15935,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-ssmquicksetup"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15956,7 +15956,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-sso"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15978,7 +15978,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-ssoadmin"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -15999,7 +15999,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-sts"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -16020,7 +16020,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-support"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -16041,7 +16041,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-supportapp"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -16061,7 +16061,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-swf"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -16082,7 +16082,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-synthetics"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -16103,7 +16103,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-taxsettings"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -16123,7 +16123,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-terraform"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -16299,7 +16299,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-textract"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -16335,7 +16335,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-timestreaminfluxdb"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -16356,7 +16356,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-timestreamquery"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -16377,7 +16377,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-timestreamwrite"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -16397,7 +16397,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-transcribe"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -16417,7 +16417,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-transfer"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -16438,7 +16438,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-trustedadvisor"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -16459,7 +16459,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-vpclattice"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -16481,7 +16481,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-wafv2"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -16520,7 +16520,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-workspaces"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -16541,7 +16541,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-workspacesweb"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -16563,7 +16563,7 @@ dependencies = [
 
 [[package]]
 name = "winterbaume-xray"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aws-config",
  "aws-credential-types",
