@@ -4678,6 +4678,57 @@ async fn test_inject_lambda_event_source_mapping() {
     assert_eq!(esm.batch_size, Some(10));
 }
 
+/// Issue #102: the URL of an alias is kept apart from the function's own.
+#[tokio::test]
+async fn test_inject_lambda_function_url_of_an_alias() {
+    use winterbaume_lambda::LambdaService;
+    use winterbaume_terraform::converters::lambda::{
+        AwsLambdaFunctionConverter, AwsLambdaFunctionUrlConverter,
+    };
+
+    let lambda = Arc::new(LambdaService::new());
+    let ctx = default_ctx();
+    let mut injector = TerraformInjector::new();
+    injector.register(AwsLambdaFunctionConverter::new(Arc::clone(&lambda)));
+    injector.register(AwsLambdaFunctionUrlConverter::new(Arc::clone(&lambda)));
+    let url = |name: &str, qualifier: serde_json::Value| {
+        make_resource(
+            "aws_lambda_function_url",
+            name,
+            json!({
+                "function_name": "url-fn",
+                "qualifier": qualifier,
+                "authorization_type": "NONE",
+                "function_url": format!("https://{name}.lambda-url.us-east-1.on.aws/"),
+            }),
+        )
+    };
+    let tfstate = make_tfstate(vec![
+        lambda_function_resource("fn", "url-fn"),
+        url("latest", json!("")),
+        url("prod", json!("prod")),
+    ]);
+    let report = injector.inject_all(&tfstate, &ctx).await;
+    assert!(report.is_success(), "errors: {:?}", report.errors);
+
+    let view = lambda.snapshot(&ctx.default_account_id, "us-east-1").await;
+    assert_eq!(view.function_url_configs.len(), 2);
+    let arn = |key: &str| view.function_url_configs[key].function_arn.as_str();
+    assert!(arn("url-fn").ends_with(":function:url-fn"));
+    assert!(arn("url-fn:prod").ends_with(":function:url-fn:prod"));
+
+    let extracted = AwsLambdaFunctionUrlConverter::new(lambda)
+        .extract(&ctx)
+        .await
+        .unwrap();
+    let mut qualifiers: Vec<_> = extracted
+        .iter()
+        .map(|r| r.attributes["qualifier"].as_str())
+        .collect();
+    qualifiers.sort();
+    assert_eq!(qualifiers, [None, Some("prod")]);
+}
+
 #[tokio::test]
 async fn test_inject_lambda_permission_conditions_visible_through_get_policy() {
     use winterbaume_lambda::LambdaService;

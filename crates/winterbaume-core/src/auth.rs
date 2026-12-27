@@ -49,6 +49,40 @@ pub fn extract_region(uri: &str, headers: &http::HeaderMap) -> String {
         .unwrap_or_else(|| "us-east-1".to_string())
 }
 
+/// The host of a Lambda function URL,
+/// `<url-id>.lambda-url.<region>.on.aws`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FunctionUrlHost {
+    pub id: String,
+    pub region: String,
+}
+
+/// The function URL a request is for, going by its host.  With `localhost`
+/// in place of `on.aws` the same host reaches a local server without a
+/// `Host` header, because names under `.localhost` resolve to the loopback
+/// address.
+///
+/// Routers ask this before anything else: such a request may be unsigned, or
+/// carry anything in its path and query.
+pub fn extract_function_url(uri: &str) -> Option<FunctionUrlHost> {
+    let host = extract_host(uri)?.split('?').next()?.to_ascii_lowercase();
+    let mut labels = host.splitn(4, '.');
+    let (id, kind, region, domain) = (
+        labels.next()?,
+        labels.next()?,
+        labels.next()?,
+        labels.next()?,
+    );
+    (kind == "lambda-url"
+        && !id.is_empty()
+        && !region.is_empty()
+        && matches!(domain, "on.aws" | "localhost"))
+    .then(|| FunctionUrlHost {
+        id: id.to_string(),
+        region: region.to_string(),
+    })
+}
+
 /// The SigV4 credential scope of a request:
 /// `<access key>/<date>/<region>/<service>/aws4_request`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -304,6 +338,29 @@ mod region_tests {
         assert_eq!(extract_service_from_signature(uri, &headers), "s3");
         assert_eq!(extract_region(uri, &headers), "eu-west-1");
         assert!(is_signed(uri, &headers));
+    }
+
+    #[test]
+    fn function_urls_are_recognised_by_their_host() {
+        let parsed = |uri| extract_function_url(uri).map(|url| (url.id, url.region));
+        let expected = Some(("abc123".to_string(), "eu-west-1".to_string()));
+        for uri in [
+            "https://abc123.lambda-url.eu-west-1.on.aws",
+            "https://abc123.lambda-url.eu-west-1.on.aws/a?b=c",
+            "https://ABC123.lambda-url.eu-west-1.on.aws?b=c",
+            "https://abc123.lambda-url.eu-west-1.localhost:4566/a",
+        ] {
+            assert_eq!(parsed(uri), expected, "{uri}");
+        }
+        for uri in [
+            "https://lambda.eu-west-1.amazonaws.com/",
+            "https://a.lambda-url.b.s3.amazonaws.com/key",
+            "https://lambda-url.eu-west-1.on.aws/",
+            "https://127.0.0.1:4566/abc123.lambda-url.eu-west-1.on.aws",
+            "https://s3.amazonaws.com/?u=https://abc123.lambda-url.eu-west-1.on.aws/",
+        ] {
+            assert_eq!(parsed(uri), None, "{uri}");
+        }
     }
 
     #[test]
