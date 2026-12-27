@@ -233,10 +233,10 @@ impl StsService {
             extract_account_from_arn(&input.role_arn).unwrap_or_else(|| account_id.to_string());
 
         // Generate temporary credentials
-        let access_key_id = format!("ASIA{}", random_alphanumeric(16));
+        let access_key_id = format!("ASIA{}", random_id(16));
         let secret_access_key = random_alphanumeric(40);
         let session_token = generate_session_token();
-        let assumed_role_id = format!("AROA{}", random_alphanumeric(13));
+        let assumed_role_id = format!("AROA{}", random_id(13));
         let expiration = Utc::now() + Duration::seconds(duration_seconds);
 
         let assumed_role = AssumedRole {
@@ -296,10 +296,10 @@ impl StsService {
         let target_account =
             extract_account_from_arn(&input.role_arn).unwrap_or_else(|| account_id.to_string());
 
-        let access_key_id = format!("ASIA{}", random_alphanumeric(16));
+        let access_key_id = format!("ASIA{}", random_id(16));
         let secret_access_key = random_alphanumeric(40);
         let session_token = generate_session_token();
-        let assumed_role_id = format!("AROA{}", random_alphanumeric(13));
+        let assumed_role_id = format!("AROA{}", random_id(13));
         let role_session_name = "saml-session";
         let expiration = Utc::now() + Duration::seconds(duration_seconds);
 
@@ -361,10 +361,10 @@ impl StsService {
         let target_account =
             extract_account_from_arn(&input.role_arn).unwrap_or_else(|| account_id.to_string());
 
-        let access_key_id = format!("ASIA{}", random_alphanumeric(16));
+        let access_key_id = format!("ASIA{}", random_id(16));
         let secret_access_key = random_alphanumeric(40);
         let session_token = generate_session_token();
-        let assumed_role_id = format!("AROA{}", random_alphanumeric(13));
+        let assumed_role_id = format!("AROA{}", random_id(13));
         let expiration = Utc::now() + Duration::seconds(duration_seconds);
 
         let assumed_role = AssumedRole {
@@ -421,7 +421,7 @@ impl StsService {
         let name = &input.name;
         let duration_seconds: i64 = input.duration_seconds.map(|d| d as i64).unwrap_or(43200);
 
-        let access_key_id = format!("ASIA{}", random_alphanumeric(16));
+        let access_key_id = format!("ASIA{}", random_id(16));
         let secret_access_key = random_alphanumeric(40);
         let session_token = generate_session_token();
         let expiration = Utc::now() + Duration::seconds(duration_seconds);
@@ -457,7 +457,7 @@ impl StsService {
         }
         let duration_seconds: i64 = input.duration_seconds.map(|d| d as i64).unwrap_or(900);
 
-        let access_key_id = format!("ASIA{}", random_alphanumeric(16));
+        let access_key_id = format!("ASIA{}", random_id(16));
         let secret_access_key = random_alphanumeric(40);
         let session_token = generate_session_token();
         let expiration = Utc::now() + Duration::seconds(duration_seconds);
@@ -521,7 +521,7 @@ impl StsService {
             return sts_error_response(StsError::MissingParameter("TradeInToken"));
         }
 
-        let access_key_id = format!("ASIA{}", random_alphanumeric(16));
+        let access_key_id = format!("ASIA{}", random_id(16));
         let secret_access_key = random_alphanumeric(40);
         let session_token = generate_session_token();
         let expiration = Utc::now() + Duration::seconds(3600);
@@ -569,7 +569,7 @@ impl StsService {
         duration_seconds: i64,
         session_policy: Option<String>,
     ) -> MockResponse {
-        let access_key_id = format!("ASIA{}", random_alphanumeric(16));
+        let access_key_id = format!("ASIA{}", random_id(16));
         let secret_access_key = random_alphanumeric(40);
         let session_token = generate_session_token();
         let expiration = Utc::now() + Duration::seconds(duration_seconds);
@@ -655,12 +655,24 @@ fn extract_account_from_arn(arn: &str) -> Option<String> {
     }
 }
 
+/// The random part of an ID, such as that of an access key.  AWS uses the
+/// Base32 alphabet, without lowercase letters.
+fn random_id(len: usize) -> String {
+    random_string(b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", len)
+}
+
 fn random_alphanumeric(len: usize) -> String {
+    random_string(
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
+        len,
+    )
+}
+
+fn random_string(chars: &[u8], len: usize) -> String {
     use std::collections::hash_map::DefaultHasher;
     use std::hash::{Hash, Hasher};
 
     let mut result = String::with_capacity(len);
-    let chars = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
     while result.len() < len {
         let uuid = uuid::Uuid::new_v4();
         let mut hasher = DefaultHasher::new();

@@ -106,7 +106,11 @@ impl SsoState {
 
         let expiration = Utc::now().timestamp_millis() + 3600 * 1000;
         Ok(SsoRoleCredentials {
-            access_key_id: format!("ASIA{}", &uuid::Uuid::new_v4().to_string()[..16]),
+            // Capital letters and digits only, as on AWS.
+            access_key_id: format!(
+                "ASIA{}",
+                &uuid::Uuid::new_v4().simple().to_string().to_uppercase()[..16]
+            ),
             secret_access_key: uuid::Uuid::new_v4().to_string(),
             session_token: format!("FwoGZX...mock-session-token-{}", uuid::Uuid::new_v4()),
             expiration,

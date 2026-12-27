@@ -3183,3 +3183,7 @@ Defects found and fixed, each with a regression test:
 ## 2026-12-27: S3 `HeadObject` returns user metadata ( issue #96 )
 
 `handle_head_object` built its headers apart from `handle_get_object` and lacked `x-amz-meta-*` and `accept-ranges`. Both now use `object_headers`, so that a header added for one is there for the other. `test_head_object_returns_the_headers_of_get_object` compares the two on a versioned bucket. `HeadObject` still ignores `Range` and `PartNumber` ( TODO `s3-getobject-modifier-gaps` ).
+
+## 2026-12-27: Minted IDs have no lowercase letters ( issue #98 )
+
+STS, IAM and SSO made access key IDs, and IAM and STS entity IDs too ( `AIDA`, `AROA`, `AGPA`, `AIPA`, `APKA`, policies ), from mixed-case letters; SSO's even had hyphens. Clients that check `^ASIA[A-Z0-9]{16}$` refused them. STS and IAM now use the Base32 alphabet ( `A` to `Z`, `2` to `7` ), SSO capital hexadecimal digits. Secret access keys stay mixed-case. `GetSessionToken` still gives every caller the fixed `ASIAIOSTOKENEXAMPLE`, one character shorter than a real ID, because `test_get_session_token_fixed_access_key` pins it.

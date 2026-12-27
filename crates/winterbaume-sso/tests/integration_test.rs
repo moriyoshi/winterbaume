@@ -345,6 +345,14 @@ async fn test_get_role_credentials_key_format() {
         access_key_id.starts_with("ASIA"),
         "access_key_id should start with 'ASIA' (temporary credentials prefix), got: {access_key_id}"
     );
+    // Issue #98: capital letters and digits only.
+    assert!(
+        access_key_id.len() == 20
+            && access_key_id
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()),
+        "{access_key_id}"
+    );
 
     let expiration = creds.expiration();
     assert!(

@@ -7634,3 +7634,62 @@ async fn test_non_ascii_form_values_round_trip() {
     let pairs: Vec<(&str, &str)> = tags.tags().iter().map(|t| (t.key(), t.value())).collect();
     assert_eq!(pairs, [("絵文字", "😀")]);
 }
+
+/// Issue #98: IDs have capital letters and digits only.
+#[tokio::test]
+async fn test_minted_ids_have_no_lowercase_letters() {
+    let client = make_iam_client().await;
+    // Several, since a random ID may be right by chance.
+    for i in 0..3 {
+        let name = format!("ids-{i}");
+        let user = client.create_user().user_name(&name).send().await.unwrap();
+        let key = client
+            .create_access_key()
+            .user_name(&name)
+            .send()
+            .await
+            .unwrap();
+        let role = client
+            .create_role()
+            .role_name(&name)
+            .assume_role_policy_document(r#"{"Version":"2012-10-17","Statement":[]}"#)
+            .send()
+            .await
+            .unwrap();
+        let group = client
+            .create_group()
+            .group_name(&name)
+            .send()
+            .await
+            .unwrap();
+        let policy = client
+            .create_policy()
+            .policy_name(&name)
+            .policy_document(r#"{"Version":"2012-10-17","Statement":[]}"#)
+            .send()
+            .await
+            .unwrap();
+        let ssh = client
+            .upload_ssh_public_key()
+            .user_name(&name)
+            .ssh_public_key_body("ssh-rsa AAAA")
+            .send()
+            .await
+            .unwrap();
+        for (id, prefix) in [
+            (user.user().unwrap().user_id(), "AIDA"),
+            (key.access_key().unwrap().access_key_id(), "AKIA"),
+            (role.role().unwrap().role_id(), "AROA"),
+            (group.group().unwrap().group_id(), "AGPA"),
+            (policy.policy().unwrap().policy_id().unwrap(), "A"),
+            (ssh.ssh_public_key().unwrap().ssh_public_key_id(), "APKA"),
+        ] {
+            assert!(id.starts_with(prefix), "{id}");
+            assert!(
+                id.bytes()
+                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()),
+                "{id}"
+            );
+        }
+    }
+}
