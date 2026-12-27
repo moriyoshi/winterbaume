@@ -32,7 +32,9 @@ aws-sdk-lambda = { workspace = true }
 aws-sdk-sqs = { workspace = true }
 aws-smithy-runtime-api = { workspace = true }
 aws-smithy-types = { workspace = true }
-winterbaume-sqs = { workspace = true }
+# By path alone, so that it is left out of the published manifest: this crate is
+# published before `winterbaume-sqs`, and Cargo resolves dev-dependencies too.
+winterbaume-sqs = { path = "../winterbaume-sqs" }
 tokio = { workspace = true }
 sha2 = { workspace = true }
 base64 = { workspace = true }

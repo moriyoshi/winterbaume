@@ -3206,3 +3206,9 @@ A request to `<url-id>.lambda-url.<region>.on.aws`, or to the same name under `.
 - **Not run is a 501, not a stub 200**, because the caller of a URL cannot tell a stub from the function's response.
 - **Existing defects fixed with it:** the server kept only the last of repeated request headers; `Qualifier` of the function URL operations was ignored, in the Terraform converter too; `ListFunctionUrlConfigs` listed the URLs of all functions.
 - **Verified** in a real microVM ( aarch64, `nodejs22.x` ) with `curl`, by `Host` header and by `.localhost` name.
+
+## 2026-12-28: Preparing the 2026-12-28 release
+
+- **A dev-dependency can break the publish.** `winterbaume-lambda` gained a dev-dependency on `winterbaume-sqs` with issue #103. It is published first ( position 122 against 191 of 234 ), and Cargo resolves dev-dependencies when it packages a crate, so v5.0.0 would have been refused for `winterbaume-sqs = "^0.3.3"` not being on crates.io. The dev-dependency now has a path and no version, which Cargo leaves out of the published manifest. `release-harness` does not see such cases ( TODO `release-harness-dev-dependency-order` ), and its dry run passes.
+- **How to check it:** `cargo package --no-verify --allow-dirty -p winterbaume-core -p <crate>` resolves the crates given with it locally and everything else on crates.io, so it fails as the publish would. Packaging all released crates in one such command checks everything but the order.
+- **`cargo-semver-checks` works on this workspace** ( 0.52.0, installed under a scratch `--root` and put on `PATH` ): the 11 changed library crates took under ten minutes. It confirmed that `winterbaume-core` has no breaking change, and that `winterbaume-lambda`, `-lambda-vm`, `-sfn` and `-terraform` have.
