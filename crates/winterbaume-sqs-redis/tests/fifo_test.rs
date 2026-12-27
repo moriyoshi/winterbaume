@@ -350,3 +350,29 @@ async fn sha256_and_message_group_deduplication() {
     assert_eq!(bodies, ["a", "b"]);
     drop_queue(&client, &queue_url).await;
 }
+
+/// Issue #103: a message whose visibility timeout has passed is available
+/// again, and counted as such.
+#[tokio::test]
+async fn a_message_that_became_visible_again_is_counted() {
+    let Some(client) = client().await else { return };
+    let queue_url = create_fifo(&client, "visible-again", &[]).await;
+    send(&client, &queue_url, "x", "g", Some("1")).await;
+    let received = client
+        .receive_message()
+        .queue_url(&queue_url)
+        .send()
+        .await
+        .unwrap();
+    client
+        .change_message_visibility()
+        .queue_url(&queue_url)
+        .receipt_handle(received.messages()[0].receipt_handle().unwrap())
+        .visibility_timeout(0)
+        .send()
+        .await
+        .unwrap();
+    let attrs = queue_attributes(&client, &queue_url).await;
+    drop_queue(&client, &queue_url).await;
+    assert_eq!(attrs[&QueueAttributeName::ApproximateNumberOfMessages], "1");
+}

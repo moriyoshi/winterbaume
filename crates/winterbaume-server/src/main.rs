@@ -835,7 +835,9 @@ async fn register_all_services(
         None => winterbaume_lambda::LambdaService::new(),
     };
     let lambda = Arc::new(if behaviours.lambda.execute {
-        lambda.with_code_execution(lambda_executor(behaviours)?)
+        lambda
+            .with_code_execution(lambda_executor(behaviours)?)
+            .with_event_sources(behaviours.services.clone())
     } else {
         lambda
     });

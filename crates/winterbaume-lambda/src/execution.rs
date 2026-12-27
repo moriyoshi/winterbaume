@@ -23,7 +23,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use winterbaume_core::{BlobStore, VfsError};
+use winterbaume_core::{BlobStore, VfsError, default_account_id};
+
+use crate::state::LambdaState;
 
 /// Response header carried by every `Invoke` / `InvokeWithResponseStream`
 /// response: [`EXECUTION_EXECUTED`] when the function's code was run,
@@ -402,6 +404,45 @@ pub trait LambdaExecutor: Send + Sync + 'static {
         let _ = function_arn;
         Box::pin(async {})
     }
+}
+
+/// The function version as `executor` is to run it, or why no executor, or
+/// not this one, can.  To be called under the state lock.
+pub(crate) fn runnable_target(
+    state: &LambdaState,
+    blobs: Arc<BlobStore>,
+    executor: &dyn LambdaExecutor,
+    function_name: &str,
+    version: &str,
+) -> Result<FunctionTarget, StubReason> {
+    let target = state
+        .execution_target(function_name, version)
+        .ok_or(StubReason::NoCode)?;
+    if target.package_type == "Image" && !executor.supports_images() {
+        return Err(StubReason::ImageFunctionUnsupported);
+    }
+    if !target.layers.is_empty() {
+        return Err(StubReason::LayersUnsupported);
+    }
+    if !target.has_code && target.image.is_none() {
+        return Err(StubReason::NoCode);
+    }
+    Ok(FunctionTarget {
+        function_name: target.function_name,
+        function_arn: target.function_arn,
+        function_version: version.to_string(),
+        account_id: default_account_id().to_string(),
+        region: target.region,
+        runtime: target.runtime,
+        handler: target.handler,
+        memory_size: target.memory_size.max(128) as u32,
+        timeout: Duration::from_secs(target.timeout.max(1) as u64),
+        environment: ordered(&target.environment),
+        architecture: target.architecture,
+        log_group: target.log_group,
+        image: target.image,
+        code: CodeSource::new(blobs, &target.code_sha256),
+    })
 }
 
 /// The environment variables the Lambda runtime gives a function's

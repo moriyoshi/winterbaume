@@ -3187,3 +3187,13 @@ Defects found and fixed, each with a regression test:
 ## 2026-12-27: Minted IDs have no lowercase letters ( issue #98 )
 
 STS, IAM and SSO made access key IDs, and IAM and STS entity IDs too ( `AIDA`, `AROA`, `AGPA`, `AIPA`, `APKA`, policies ), from mixed-case letters; SSO's even had hyphens. Clients that check `^ASIA[A-Z0-9]{16}$` refused them. STS and IAM now use the Base32 alphabet ( `A` to `Z`, `2` to `7` ), SSO capital hexadecimal digits. Secret access keys stay mixed-case. `GetSessionToken` still gives every caller the fixed `ASIAIOSTOKENEXAMPLE`, one character shorter than a real ID, because `test_get_session_token_fixed_access_key` pins it.
+
+## 2026-12-27: SQS event source mappings invoke their function ( issue #103 )
+
+With code execution on, an enabled mapping of an SQS queue now polls the queue, invokes the function and deletes what it processed. The design is in `.agents/docs/services/lambda.md`, "SQS event source mappings".
+
+Three existing defects came up on the way and are fixed with it:
+
+- `GetQueueAttributes` left messages that had been received once and become visible again out of `ApproximateNumberOfMessages`, in the in-memory and the Redis backend. Retried messages were in neither count.
+- An event source mapping dropped the version or alias of its `FunctionName`, so it named, and would have run, `$LATEST`. An unknown qualifier, or an unknown function on `UpdateEventSourceMapping`, was accepted; both are now errors.
+- `CreateEventSourceMapping` left `BatchSize` out of its answer when the request had none.

@@ -4818,3 +4818,51 @@ async fn test_moto_fifo_send_message_batch() {
     }
     assert_eq!(messages.len(), 2);
 }
+
+/// Issue #103: a message whose visibility timeout has passed is available
+/// again, and counted as such.
+#[tokio::test]
+async fn a_message_that_became_visible_again_is_counted() {
+    let client = make_sqs_client().await;
+    let url = client
+        .create_queue()
+        .queue_name("visible-again")
+        .send()
+        .await
+        .unwrap()
+        .queue_url
+        .unwrap();
+    client
+        .send_message()
+        .queue_url(&url)
+        .message_body("x")
+        .send()
+        .await
+        .unwrap();
+    let received = client
+        .receive_message()
+        .queue_url(&url)
+        .send()
+        .await
+        .unwrap();
+    client
+        .change_message_visibility()
+        .queue_url(&url)
+        .receipt_handle(received.messages()[0].receipt_handle().unwrap())
+        .visibility_timeout(0)
+        .send()
+        .await
+        .unwrap();
+    let attributes = client
+        .get_queue_attributes()
+        .queue_url(&url)
+        .attribute_names(aws_sdk_sqs::types::QueueAttributeName::All)
+        .send()
+        .await
+        .unwrap()
+        .attributes
+        .unwrap();
+    use aws_sdk_sqs::types::QueueAttributeName::*;
+    assert_eq!(attributes[&ApproximateNumberOfMessages], "1");
+    assert_eq!(attributes[&ApproximateNumberOfMessagesNotVisible], "0");
+}

@@ -600,6 +600,23 @@ impl LambdaState {
 
     // ========== Event Source Mapping operations ==========
 
+    /// The ARN an event source mapping of this function has: qualified when
+    /// the reference names a version or an alias, which must exist.
+    fn event_source_target(&self, function_name: &str) -> Result<String, LambdaError> {
+        let (name, qualifier) = split_function_ref(function_name);
+        let func = self
+            .functions
+            .get(&name)
+            .ok_or_else(|| LambdaError::FunctionNotFound(name.clone()))?;
+        Ok(match qualifier {
+            Some(qualifier) => {
+                self.resolve_qualifier(&name, Some(&qualifier))?;
+                format!("{}:{qualifier}", func.function_arn)
+            }
+            None => func.function_arn.clone(),
+        })
+    }
+
     pub fn create_event_source_mapping(
         &mut self,
         function_name: &str,
@@ -609,17 +626,13 @@ impl LambdaState {
         starting_position: Option<&str>,
         settings: EventSourceMappingSettings,
     ) -> Result<&EventSourceMapping, LambdaError> {
-        let resolved = self.resolve_name(function_name);
-        let func = self
-            .functions
-            .get(&resolved)
-            .ok_or_else(|| LambdaError::FunctionNotFound(resolved.clone()))?;
+        let function_arn = self.event_source_target(function_name)?;
 
         let uuid = uuid::Uuid::new_v4().to_string();
         let esm = EventSourceMapping {
             uuid: uuid.clone(),
             event_source_arn: event_source_arn.map(|s| s.to_string()),
-            function_arn: func.function_arn.clone(),
+            function_arn,
             batch_size,
             enabled,
             state: if enabled {
@@ -664,14 +677,9 @@ impl LambdaState {
         }
 
         // Resolve function ARN before borrowing esm mutably
-        let new_function_arn = if let Some(fn_name) = function_name {
-            let resolved = self.resolve_name(fn_name);
-            self.functions
-                .get(&resolved)
-                .map(|f| f.function_arn.clone())
-        } else {
-            None
-        };
+        let new_function_arn = function_name
+            .map(|name| self.event_source_target(name))
+            .transpose()?;
 
         let esm = self.event_source_mappings.get_mut(uuid).unwrap();
         if let Some(arn) = new_function_arn {
@@ -725,7 +733,7 @@ impl LambdaState {
                 function.as_ref().is_none_or(|(name, qualifier)| {
                     let (esm_name, esm_qualifier) = split_function_ref(&esm.function_arn);
                     // A qualifier only narrows the match when both sides carry
-                    // one; mappings are stored against the unqualified ARN.
+                    // one.
                     esm_name == *name
                         && match (qualifier, &esm_qualifier) {
                             (Some(want), Some(have)) => want == have,
@@ -1932,7 +1940,7 @@ impl<'a> TaggableResource<'a> {
 /// Accepts a bare name ( `fn` ), a qualified name ( `fn:PROD` ), a partial ARN
 /// ( `123456789012:function:fn[:PROD]` ) or a full ARN
 /// ( `arn:aws:lambda:us-east-1:123456789012:function:fn[:PROD]` ).
-fn split_function_ref(name_or_arn: &str) -> (String, Option<String>) {
+pub(crate) fn split_function_ref(name_or_arn: &str) -> (String, Option<String>) {
     let parts: Vec<&str> = name_or_arn.split(':').collect();
     let name_at = match parts.iter().position(|p| *p == "function") {
         // `function` is the ARN resource-type marker only when something

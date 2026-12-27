@@ -29,8 +29,10 @@ zip = { workspace = true }
 aws-config = { workspace = true }
 aws-credential-types = { workspace = true, features = ["test-util"] }
 aws-sdk-lambda = { workspace = true }
+aws-sdk-sqs = { workspace = true }
 aws-smithy-runtime-api = { workspace = true }
 aws-smithy-types = { workspace = true }
+winterbaume-sqs = { workspace = true }
 tokio = { workspace = true }
 sha2 = { workspace = true }
 base64 = { workspace = true }

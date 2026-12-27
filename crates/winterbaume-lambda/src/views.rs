@@ -782,6 +782,7 @@ impl StatefulService for LambdaService {
             *guard = restored;
         }
         self.notify_state_changed(account_id, region).await;
+        self.sync_event_sources(account_id, region).await;
         Ok(())
     }
 
@@ -858,6 +859,7 @@ impl StatefulService for LambdaService {
             guard.code_packages.extend(code_packages);
         }
         self.notify_state_changed(account_id, region).await;
+        self.sync_event_sources(account_id, region).await;
         Ok(())
     }
 

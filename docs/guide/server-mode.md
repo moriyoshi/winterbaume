@@ -423,7 +423,27 @@ How functions run:
   Unlike AWS, nothing is written to CloudWatch Logs: functions get `AWS_LAMBDA_LOG_GROUP_NAME` (`/aws/lambda/<name>`, or the configured log group), but the log group holds no events, so `GetLogEvents` and `FilterLogEvents` find nothing.
 - **Invocation types.** `InvocationType: Event` returns 202 and runs the function once in the background, without retries or destinations. `DryRun` returns 204.
 - **Architecture.** A function whose `Architectures` differs from the host's is not run: libkrun cannot emulate another instruction set. The `lambda-run-on-host-architecture` relaxation runs such functions on the host's architecture instead.
-- **Not run.** Functions with layers, packages referenced by `S3Bucket` / `S3Key`, and `InvokeWithResponseStream`. Function URLs and event source mappings do not invoke functions yet.
+- **Not run.** Functions with layers, packages referenced by `S3Bucket` / `S3Key`, and `InvokeWithResponseStream`. Function URLs do not invoke functions yet, nor do event source mappings of anything but SQS queues.
+
+#### SQS event source mappings
+
+With `--lambda-execute`, an enabled event source mapping of an SQS queue polls the queue and invokes its function:
+
+```sh
+aws lambda create-event-source-mapping --function-name my-fn \
+    --event-source-arn arn:aws:sqs:us-east-1:123456789012:my-queue \
+    --function-response-types ReportBatchItemFailures
+```
+
+- The function gets AWS's SQS event. Messages it processed are deleted. After an error or a timeout, the batch becomes visible again when the queue's visibility timeout ends, so a redrive policy moves messages that keep failing to the dead-letter queue. With `ReportBatchItemFailures`, only the messages it reports stay.
+- `BatchSize`, `MaximumBatchingWindowInSeconds` and `ScalingConfig.MaximumConcurrency` apply. Without the last, up to five batches are processed at once.
+- FIFO queues keep the order within a message group. Their batches have at most ten messages and no window, as on AWS without provisioned mode.
+- A mapping of a version or an alias (`--function-name my-fn:PROD`) runs that version.
+- If the function cannot be run (see the reasons below), its messages stay in the queue and are not received, and the server logs a warning.
+- The queue is looked up in the region of its ARN. Use the ARN that `GetQueueAttributes` or Terraform gives you: queues created through this server are in `us-east-1`, whatever region the request was signed for.
+- `FilterCriteria` is not applied: the function receives every message. The server logs a warning when a mapping has one.
+
+In library mode, add `LambdaService::with_event_sources(services)` to `with_code_execution`, with a `winterbaume_core::DispatcherHandle` connected to `MockAws::dispatcher()`.
 
 #### Container image functions
 
