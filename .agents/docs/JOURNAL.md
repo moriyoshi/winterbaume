@@ -3197,3 +3197,12 @@ Three existing defects came up on the way and are fixed with it:
 - `GetQueueAttributes` left messages that had been received once and become visible again out of `ApproximateNumberOfMessages`, in the in-memory and the Redis backend. Retried messages were in neither count.
 - An event source mapping dropped the version or alias of its `FunctionName`, so it named, and would have run, `$LATEST`. An unknown qualifier, or an unknown function on `UpdateEventSourceMapping`, was accepted; both are now errors.
 - `CreateEventSourceMapping` left `BatchSize` out of its answer when the request had none.
+
+## 2026-12-27: Requests to function URLs run the function ( issue #102 )
+
+A request to `<url-id>.lambda-url.<region>.on.aws`, or to the same name under `.localhost`, now reaches Lambda and runs the function when code execution is on. Such requests used to fall through to S3, which answered `403 AccessDenied` in XML. The design is in `.agents/docs/services/lambda.md`, "Function URLs".
+
+- **Public URLs need both permissions**, `lambda:InvokeFunctionUrl` and `lambda:InvokeFunction`, as AWS documents. Neither the API nor the CLI adds them, so a missing one shows up here rather than on AWS.
+- **Not run is a 501, not a stub 200**, because the caller of a URL cannot tell a stub from the function's response.
+- **Existing defects fixed with it:** the server kept only the last of repeated request headers; `Qualifier` of the function URL operations was ignored, in the Terraform converter too; `ListFunctionUrlConfigs` listed the URLs of all functions.
+- **Verified** in a real microVM ( aarch64, `nodejs22.x` ) with `curl`, by `Host` header and by `.localhost` name.

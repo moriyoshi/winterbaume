@@ -423,7 +423,32 @@ How functions run:
   Unlike AWS, nothing is written to CloudWatch Logs: functions get `AWS_LAMBDA_LOG_GROUP_NAME` (`/aws/lambda/<name>`, or the configured log group), but the log group holds no events, so `GetLogEvents` and `FilterLogEvents` find nothing.
 - **Invocation types.** `InvocationType: Event` returns 202 and runs the function once in the background, without retries or destinations. `DryRun` returns 204.
 - **Architecture.** A function whose `Architectures` differs from the host's is not run: libkrun cannot emulate another instruction set. The `lambda-run-on-host-architecture` relaxation runs such functions on the host's architecture instead.
-- **Not run.** Functions with layers, packages referenced by `S3Bucket` / `S3Key`, and `InvokeWithResponseStream`. Function URLs do not invoke functions yet, nor do event source mappings of anything but SQS queues.
+- **Not run.** Functions with layers, packages referenced by `S3Bucket` / `S3Key`, and `InvokeWithResponseStream`. Event source mappings of anything but SQS queues do not invoke functions.
+
+#### Function URLs
+
+With `--lambda-execute`, a request to a function's URL runs the function. The API returns AWS's URL, `https://<url-id>.lambda-url.<region>.on.aws/`; reach it on this server in either of two ways:
+
+```sh
+# Replace on.aws with localhost and the port. curl and browsers resolve such names to this machine.
+curl http://2096a930df03.lambda-url.us-east-1.localhost:5555/path?name=value
+
+# Or name the URL's host in the Host header.
+curl -H 'Host: 2096a930df03.lambda-url.us-east-1.on.aws' http://127.0.0.1:5555/path?name=value
+```
+
+- The function gets AWS's payload format 2.0 event, and its result becomes the HTTP response, cookies and base64 bodies included.
+- As on AWS, a URL with `AuthType` `NONE` is public only if the function's resource policy says so. Without these two permissions the answer is 403:
+  ```sh
+  aws lambda add-permission --function-name my-fn --statement-id url --principal '*' \
+      --action lambda:InvokeFunctionUrl --function-url-auth-type NONE
+  aws lambda add-permission --function-name my-fn --statement-id invoke --principal '*' \
+      --action lambda:InvokeFunction --invoked-via-function-url
+  ```
+- With `AWS_IAM`, the request must be signed. The signature and the caller's permissions are not checked.
+- The URL's `Cors` settings apply, preflight requests included. An alias can have a URL of its own.
+- A function that fails, or returns a response that cannot be used, gives a 502; the reason is in the server's log.
+- When the function cannot be run, for example without `--lambda-execute` or with `InvokeMode` `RESPONSE_STREAM`, the answer is a 501 with the reason in `x-winterbaume-lambda-stub-reason`.
 
 #### SQS event source mappings
 

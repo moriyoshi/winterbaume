@@ -76,8 +76,8 @@ impl MockAwsClient {
             .map(|r| Arc::clone(&r.service))
     }
 
-    /// The service for a request: by URL pattern, then by the service name
-    /// in the host, then by its signature, for requests sent to an address
+    /// The service for a request: Lambda for a function URL, else by URL
+    /// pattern, then by the service name in the host, then by its signature, for requests sent to an address
     /// that is not an AWS endpoint ( see
     /// [`auth::extract_service_from_signature`]: the SigV4 credential scope of
     /// the `Authorization` header or of a presigned URL, else S3 ).
@@ -86,6 +86,9 @@ impl MockAwsClient {
         uri: &str,
         headers: &http::HeaderMap,
     ) -> Option<Arc<dyn MockService>> {
+        if auth::extract_function_url(uri).is_some() {
+            return Self::find_service_by_name(routes, "lambda");
+        }
         Self::find_service_by_url(routes, uri)
             .or_else(|| {
                 let service_name = auth::extract_service_from_uri(uri)?;

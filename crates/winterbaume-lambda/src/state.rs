@@ -12,8 +12,8 @@ pub struct LambdaState {
     pub event_source_mappings: HashMap<String, EventSourceMapping>, // key: uuid
     pub layers: HashMap<String, Vec<LayerVersion>>, // key: layer_name -> versions
     pub layer_next_version: HashMap<String, i64>, // key: layer_name -> next version number
-    pub function_url_configs: HashMap<String, FunctionUrlConfig>, // key: function_name
-    pub function_permissions: HashMap<String, Vec<Permission>>, // key: function_name
+    pub function_url_configs: HashMap<String, FunctionUrlConfig>, // key: function_name or function_name:alias
+    pub function_permissions: HashMap<String, Vec<Permission>>,   // key: function_name
     /// Per-function resource-policy revision id.  Bumped on every successful
     /// `AddPermission` / `RemovePermission` so callers can use the modelled
     /// `RevisionId` optimistic-concurrency check.  Absent until the first
@@ -268,7 +268,8 @@ impl LambdaState {
         // Clean up related resources
         self.aliases
             .retain(|k, _| !k.starts_with(&format!("{resolved}:")));
-        self.function_url_configs.remove(&resolved);
+        self.function_url_configs
+            .retain(|_, config| config.function_name != resolved);
         self.function_permissions.remove(&resolved);
         self.function_policy_revisions.remove(&resolved);
         self.function_event_invoke_configs.remove(&resolved);
@@ -600,9 +601,9 @@ impl LambdaState {
 
     // ========== Event Source Mapping operations ==========
 
-    /// The ARN an event source mapping of this function has: qualified when
-    /// the reference names a version or an alias, which must exist.
-    fn event_source_target(&self, function_name: &str) -> Result<String, LambdaError> {
+    /// The ARN of a function reference: qualified when it names a version or
+    /// an alias, which must exist.
+    fn qualified_function_arn(&self, function_name: &str) -> Result<String, LambdaError> {
         let (name, qualifier) = split_function_ref(function_name);
         let func = self
             .functions
@@ -626,7 +627,7 @@ impl LambdaState {
         starting_position: Option<&str>,
         settings: EventSourceMappingSettings,
     ) -> Result<&EventSourceMapping, LambdaError> {
-        let function_arn = self.event_source_target(function_name)?;
+        let function_arn = self.qualified_function_arn(function_name)?;
 
         let uuid = uuid::Uuid::new_v4().to_string();
         let esm = EventSourceMapping {
@@ -678,7 +679,7 @@ impl LambdaState {
 
         // Resolve function ARN before borrowing esm mutably
         let new_function_arn = function_name
-            .map(|name| self.event_source_target(name))
+            .map(|name| self.qualified_function_arn(name))
             .transpose()?;
 
         let esm = self.event_source_mappings.get_mut(uuid).unwrap();
@@ -972,6 +973,20 @@ impl LambdaState {
 
     // ========== Function URL Config operations ==========
 
+    /// The configuration of the function URL with this id, the first label
+    /// of its host.
+    pub fn function_url_config_by_id(&self, id: &str) -> Option<&FunctionUrlConfig> {
+        self.function_url_configs.values().find(|config| {
+            config
+                .function_url
+                .split_once("://")
+                .and_then(|(_, host)| host.split_once('.'))
+                .is_some_and(|(own, _)| own.eq_ignore_ascii_case(id))
+        })
+    }
+
+    /// Configurations belong to a function or, given as `name:alias`, to an
+    /// alias, here and in the other function URL operations.
     pub fn create_function_url_config(
         &mut self,
         function_name: &str,
@@ -979,16 +994,10 @@ impl LambdaState {
         cors: Option<CorsConfig>,
         invoke_mode: Option<&str>,
     ) -> Result<&FunctionUrlConfig, LambdaError> {
-        let resolved = self.resolve_name(function_name);
-        let func = self
-            .functions
-            .get(&resolved)
-            .ok_or_else(|| LambdaError::FunctionNotFound(resolved.clone()))?;
-
-        if self.function_url_configs.contains_key(&resolved) {
-            return Err(LambdaError::FunctionUrlConfigAlreadyExists(
-                resolved.clone(),
-            ));
+        let function_arn = self.qualified_function_arn(function_name)?;
+        let key = function_url_key(function_name);
+        if self.function_url_configs.contains_key(&key) {
+            return Err(LambdaError::FunctionUrlConfigAlreadyExists(key));
         }
 
         let now = Utc::now().to_rfc3339();
@@ -999,8 +1008,8 @@ impl LambdaState {
         );
 
         let config = FunctionUrlConfig {
-            function_name: resolved.clone(),
-            function_arn: func.function_arn.clone(),
+            function_name: split_function_ref(function_name).0,
+            function_arn,
             function_url,
             auth_type: auth_type.to_string(),
             cors,
@@ -1009,15 +1018,15 @@ impl LambdaState {
             last_modified_time: now,
         };
 
-        self.function_url_configs.insert(resolved.clone(), config);
-        Ok(self.function_url_configs.get(&resolved).unwrap())
+        self.function_url_configs.insert(key.clone(), config);
+        Ok(self.function_url_configs.get(&key).unwrap())
     }
 
     pub fn get_function_url_config(
         &self,
         function_name: &str,
     ) -> Result<&FunctionUrlConfig, LambdaError> {
-        let resolved = self.resolve_name(function_name);
+        let resolved = function_url_key(function_name);
         self.function_url_configs
             .get(&resolved)
             .ok_or_else(|| LambdaError::FunctionUrlConfigNotFound(resolved.clone()))
@@ -1030,7 +1039,7 @@ impl LambdaState {
         cors: Option<Option<CorsConfig>>,
         invoke_mode: Option<&str>,
     ) -> Result<&FunctionUrlConfig, LambdaError> {
-        let resolved = self.resolve_name(function_name);
+        let resolved = function_url_key(function_name);
         let config = self
             .function_url_configs
             .get_mut(&resolved)
@@ -1051,7 +1060,7 @@ impl LambdaState {
     }
 
     pub fn delete_function_url_config(&mut self, function_name: &str) -> Result<(), LambdaError> {
-        let resolved = self.resolve_name(function_name);
+        let resolved = function_url_key(function_name);
         if self.function_url_configs.remove(&resolved).is_none() {
             return Err(LambdaError::FunctionUrlConfigNotFound(resolved.clone()));
         }
@@ -1932,6 +1941,14 @@ impl<'a> TaggableResource<'a> {
             }
         }
         Self::Function(arn)
+    }
+}
+
+/// The key of a function URL's configuration.
+fn function_url_key(function_name: &str) -> String {
+    match split_function_ref(function_name) {
+        (name, Some(alias)) => format!("{name}:{alias}"),
+        (name, None) => name,
     }
 }
 

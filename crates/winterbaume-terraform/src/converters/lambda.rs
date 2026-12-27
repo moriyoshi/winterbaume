@@ -1478,10 +1478,15 @@ impl AwsLambdaFunctionUrlConverter {
         let _ = attrs.get("url_id");
 
         let function_name = model.function_name.clone();
+        // An alias has a URL of its own.
+        let key = match model.qualifier.as_deref() {
+            Some(alias) if !alias.is_empty() => format!("{function_name}:{alias}"),
+            _ => function_name.clone(),
+        };
         let function_arn = model.function_arn.unwrap_or_else(|| {
             format!(
                 "arn:aws:lambda:{}:{}:function:{}",
-                region, ctx.default_account_id, function_name
+                region, ctx.default_account_id, key
             )
         });
         let function_url = model
@@ -1490,7 +1495,7 @@ impl AwsLambdaFunctionUrlConverter {
 
         let now = Utc::now().to_rfc3339();
         let fuc_view = FunctionUrlConfigView {
-            function_name: function_name.clone(),
+            function_name,
             function_arn,
             function_url,
             auth_type: model.authorization_type,
@@ -1504,9 +1509,7 @@ impl AwsLambdaFunctionUrlConverter {
             .service
             .snapshot(&ctx.default_account_id, &region)
             .await;
-        state_view
-            .function_url_configs
-            .insert(function_name, fuc_view);
+        state_view.function_url_configs.insert(key, fuc_view);
         self.service
             .restore(&ctx.default_account_id, &region, state_view)
             .await?;
@@ -1530,6 +1533,7 @@ impl AwsLambdaFunctionUrlConverter {
             let attrs = serde_json::json!({
                 "id": fuc.function_name,
                 "function_name": fuc.function_name,
+                "qualifier": fuc.function_arn.split(':').nth(7),
                 "function_arn": fuc.function_arn,
                 "function_url": fuc.function_url,
                 "authorization_type": fuc.auth_type,

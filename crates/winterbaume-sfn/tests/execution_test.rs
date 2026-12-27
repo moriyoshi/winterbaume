@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use aws_sdk_lambda::primitives::Blob;
 use aws_sdk_lambda::types::{FunctionCode, Runtime};
-use aws_sdk_sfn::config::BehaviorVersion;
+use aws_sdk_sfn::config::{BehaviorVersion, StalledStreamProtectionConfig};
 use aws_sdk_sfn::error::ProvideErrorMetadata;
 use aws_sdk_sfn::operation::describe_execution::DescribeExecutionOutput;
 use aws_sdk_sfn::types::{ExecutionStatus, HistoryEvent, HistoryEventType, StateMachineType};
@@ -101,6 +101,9 @@ impl Env {
             .http_client(mock.http_client())
             .credentials_provider(mock.credentials_provider())
             .region(aws_config::Region::new(REGION))
+            // `StartSyncExecution` answers when the execution ends.  On a
+            // slow machine the SDK takes that silence for a dead connection.
+            .stalled_stream_protection(StalledStreamProtectionConfig::disabled())
             .load()
             .await;
         let env = Self {

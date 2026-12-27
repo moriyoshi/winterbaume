@@ -47,7 +47,7 @@ pub struct LambdaService {
     /// Uploaded ZIP deployment packages, keyed `code/<hex sha256>`.
     pub(crate) blobs: Arc<BlobStoreMap>,
     /// Present only when code execution was switched on.
-    executor: Option<Arc<dyn LambdaExecutor>>,
+    pub(crate) executor: Option<Arc<dyn LambdaExecutor>>,
     /// `InvocationType: Event` runs.  Dropping the set, with the service,
     /// aborts them, which stops whatever runs them.
     background: std::sync::Mutex<tokio::task::JoinSet<()>>,
@@ -101,6 +101,10 @@ impl LambdaService {
     /// With execution on, `InvocationType: Event` answers 202 at once and
     /// runs the function in the background ( once, without retries or
     /// destinations ), and `DryRun` answers 204 without running anything.
+    ///
+    /// Requests to a function URL ( `https://<id>.lambda-url.<region>.on.aws/` )
+    /// run the function too, and answer 501 with the same headers when it
+    /// cannot be run.
     ///
     /// The `winterbaume-lambda-vm` crate provides an executor that runs the
     /// stock AWS Lambda base images in microVMs.
@@ -259,7 +263,12 @@ impl MockService for LambdaService {
         &self,
         request: MockRequest,
     ) -> Pin<Box<dyn Future<Output = MockResponse> + Send + '_>> {
-        Box::pin(async move { self.dispatch(request).await })
+        Box::pin(async move {
+            match winterbaume_core::auth::extract_function_url(&request.uri) {
+                Some(host) => self.serve_function_url(host, request).await,
+                None => self.dispatch(request).await,
+            }
+        })
     }
 }
 
@@ -2623,9 +2632,13 @@ impl LambdaService {
         };
         let cors = input.cors.as_ref().map(model_cors_to_types);
 
+        let function = match url_function(&input.function_name, input.qualifier.as_deref()) {
+            Ok(function) => function,
+            Err(response) => return response,
+        };
         let mut state = state.write().await;
         match state.create_function_url_config(
-            &input.function_name,
+            &function,
             auth_type,
             cors,
             input.invoke_mode.as_deref(),
@@ -2659,8 +2672,12 @@ impl LambdaService {
             Ok(v) => v,
             Err(e) => return rest_json_error(400, "ValidationException", &e),
         };
+        let function = match url_function(&input.function_name, input.qualifier.as_deref()) {
+            Ok(function) => function,
+            Err(response) => return response,
+        };
         let state = state.read().await;
-        match state.get_function_url_config(&input.function_name) {
+        match state.get_function_url_config(&function) {
             Ok(config) => {
                 let resp = model::GetFunctionUrlConfigResponse {
                     function_arn: Some(config.function_arn.clone()),
@@ -2696,9 +2713,13 @@ impl LambdaService {
         // into Some(...) when the field is present; absent fields stay as None.
         let cors = input.cors.as_ref().map(|c| Some(model_cors_to_types(c)));
 
+        let function = match url_function(&input.function_name, input.qualifier.as_deref()) {
+            Ok(function) => function,
+            Err(response) => return response,
+        };
         let mut state = state.write().await;
         match state.update_function_url_config(
-            &input.function_name,
+            &function,
             input.auth_type.as_deref(),
             cors,
             input.invoke_mode.as_deref(),
@@ -2733,8 +2754,12 @@ impl LambdaService {
                 Ok(v) => v,
                 Err(e) => return rest_json_error(400, "ValidationException", &e),
             };
+        let function = match url_function(&input.function_name, input.qualifier.as_deref()) {
+            Ok(function) => function,
+            Err(response) => return response,
+        };
         let mut state = state.write().await;
-        match state.delete_function_url_config(&input.function_name) {
+        match state.delete_function_url_config(&function) {
             Ok(()) => wire::serialize_delete_function_url_config_response(),
             Err(e) => lambda_error_response(&e),
         }
@@ -4020,14 +4045,17 @@ impl LambdaService {
         labels: &[(&str, &str)],
         query: &HashMap<String, String>,
     ) -> MockResponse {
-        if let Err(e) = wire::deserialize_list_function_url_configs_request(request, labels, query)
-        {
-            return rest_json_error(400, "ValidationException", &e);
-        }
+        let input =
+            match wire::deserialize_list_function_url_configs_request(request, labels, query) {
+                Ok(v) => v,
+                Err(e) => return rest_json_error(400, "ValidationException", &e),
+            };
+        let (function_name, _) = crate::state::split_function_ref(&input.function_name);
         let state = state.read().await;
         let configs: Vec<model::FunctionUrlConfig> = state
             .function_url_configs
             .values()
+            .filter(|c| c.function_name == function_name)
             .map(|c| model::FunctionUrlConfig {
                 function_arn: Some(c.function_arn.clone()),
                 function_url: Some(c.function_url.clone()),
@@ -4791,7 +4819,11 @@ fn csc_entry_to_model(entry: &crate::types::CodeSigningConfigEntry) -> model::Co
 
 /// Set the headers every `Invoke` response carries: the executed version and
 /// whether the function's code was really run.
-fn mark_invoke_response(response: &mut MockResponse, version: &str, execution: &'static str) {
+pub(crate) fn mark_invoke_response(
+    response: &mut MockResponse,
+    version: &str,
+    execution: &'static str,
+) {
     response
         .headers
         .insert(X_AMZ_EXECUTED_VERSION, version.parse().unwrap());
@@ -4802,7 +4834,7 @@ fn mark_invoke_response(response: &mut MockResponse, version: &str, execution: &
 }
 
 /// Mark a response as a stub that ran no code, with the reason.
-fn mark_invoke_stub(response: &mut MockResponse, reason: StubReason) {
+pub(crate) fn mark_invoke_stub(response: &mut MockResponse, reason: StubReason) {
     response.headers.insert(
         X_WINTERBAUME_LAMBDA_EXECUTION,
         http::HeaderValue::from_static(EXECUTION_STUB),
@@ -4824,6 +4856,26 @@ fn invoke_stub_response(status: u16, version: &str, reason: StubReason) -> MockR
         .insert(X_AMZ_EXECUTED_VERSION, version.parse().unwrap());
     mark_invoke_stub(&mut response, reason);
     response
+}
+
+/// The function, or its alias, that a function URL operation is about, as
+/// one reference.  Of the versions only `$LATEST` can have a URL, and that is
+/// the one without a qualifier.
+fn url_function(function_name: &str, qualifier: Option<&str>) -> Result<String, MockResponse> {
+    let (name, own_qualifier) = crate::state::split_function_ref(function_name);
+    match qualifier.or(own_qualifier.as_deref()) {
+        None => Ok(name),
+        Some(q) if q.starts_with('$') || q.bytes().all(|b| b.is_ascii_digit()) => {
+            Err(rest_json_error(
+                400,
+                "ValidationException",
+                &format!(
+                    "Value '{q}' at 'qualifier' failed to satisfy constraint: a function URL is for an alias, or for a function without a qualifier"
+                ),
+            ))
+        }
+        Some(q) => Ok(format!("{name}:{q}")),
+    }
 }
 
 fn rest_json_error(status: u16, code: &str, message: &str) -> MockResponse {

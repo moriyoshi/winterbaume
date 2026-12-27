@@ -77,6 +77,17 @@ Opt-in: `LambdaService::with_code_execution(Arc<dyn LambdaExecutor>)`. The execu
 - **`/next` responses need `Content-Type: application/json`.** Without it the Node.js native runtime client segfaults, under Docker too.
 - **Timing.** `Lambda-Runtime-Deadline-Ms` is epoch milliseconds. The function timeout starts when the runtime picks the invocation up; until then the environment is initialising.
 
+- **Node.js and settled promises.** A handler whose promise never settles on an idle event loop makes the Node.js runtime answer `null` (HTTP 200, no function error), as on AWS. Only a busy event loop reaches `Sandbox.Timedout`.
+- **File systems.** The VM's root is a directory of mount points in the cache ( `vm-root/` ), read-only; the agent is an in-memory overlay file of it ( `krun_fs_add_overlay_file` ) and libkrun's workload. The cache directory and the image directory override are extra virtio-fs devices, mounted read-only by the agent at `/mnt/<tag>`. An environment's root is an overlay of its base image ( the lower layer, shared ) and a private tmpfs upper layer, made read-only by `libcontainer` once its mounts are in place; the raw images lack `/var/task`, and the upper layer is where the mount points get created. The package, unpacked once per code hash, is a read-only bind mount at `/var/task`; `/tmp` is a tmpfs of 512 MB.
+- **Containers and threads.** `libcontainer` starts containers with raw `clone`, which is unsafe in a multi-threaded process ( a child may inherit a held allocator lock ). The agent has threads ( relays, output, waiters ), so it creates each container from a fresh copy of itself ( `agent __create <id> <bundle>` ) and collects the container's exit status as `PR_SET_CHILD_SUBREAPER`.
+- **Transport.** A control connection over vsock carries JSON lines ( `crates/winterbaume-lambda-vm/src/guest.rs`, compiled into the agent by path ): start, kill, started, output ( base64 ), exited. Without the host's network each environment has its own network namespace with loopback up, and the agent listens there on `127.0.0.1:9001` ( the Runtime API, as on AWS ) and `127.0.0.1:4566` ( the AWS endpoint ), relaying over vsock. Runtime API connections start with the environment's id, so one host socket per VM serves every environment; libkrun connects the vsock ports to Unix sockets in a per-VM `0700` directory.
+- **Guest network.** Off by default: the vsock device is created without TSI ( `krun_disable_implicit_vsock` + `krun_add_vsock(ctx, 0)` ). `with_network(true)` adds `KRUN_TSI_HIJACK_INET`. TSI ignores network namespaces: a guest `listen` on `127.0.0.1:P` becomes a listener of the libkrun process on the host's `127.0.0.1:P` ( even with an empty port map ), shared by every guest listener on that port and every VM, so connections land on any of them. With the network on, the agent therefore listens on nothing; the executor serves each environment's Runtime API and the VM's AWS endpoint on free ports of the host's loopback, which `AWS_LAMBDA_RUNTIME_API` and `AWS_ENDPOINT_URL` name.
+- **AWS endpoint.** It uses a `winterbaume_core::RequestDispatcher`: `MockAws::dispatcher()` in library mode, the server's router in server mode. The bridge rebuilds the AWS endpoint host from the SigV4 credential scope, so services see the right region. The bundled JS SDK v3 and boto3 use path-style S3 requests for the IP endpoint without any setting.
+- **Output.** A container's stdout and stderr share one pipe ( the agent's `__create` duplicates its own stdout for both ), so they interleave in write order. The agent relays it as base64 `output` messages; the executor buffers it per environment, and each invocation takes what accumulated, after a 50 ms grace for late writes, so the first invocation also gets the cold start's initialisation output. `frame_log` adds `START` / `END` / `REPORT` and keeps the last 4 KB for `X-Amz-Log-Result`; the whole framed log goes to the debug log, the only place `Event` invocations' output appears. On AWS the same output goes to the function's log group, one stream per environment; winterbaume sets `AWS_LAMBDA_LOG_GROUP_NAME` but writes no log events ( TODO `lambda-function-logs-to-cloudwatch` ).
+- **Environment.** It is the OCI process environment of the container, sent over the control connection; nothing travels on the kernel command line, which is limited to about 2 KB, but the agent's share tags.
+- **Limits.** A cgroup limits memory to `MemorySize` and CPU time to one CPU per 1769 MB ( at least one ). `/proc/meminfo` and the CPU count show the VM's; Node.js, the JVM and .NET size themselves from the cgroup.
+- **Architecture.** Functions whose `Architectures` differs from the host's get `architecture-unsupported`, unless the `lambda-run-on-host-architecture` relaxation is enabled.
+
 ### SQS event source mappings
 
 Opt-in: `LambdaService::with_event_sources( DispatcherHandle )`, which only has an effect together with `with_code_execution`; the server applies both with `--lambda-execute`. Code: `crates/winterbaume-lambda/src/event_sources.rs`.
@@ -88,16 +99,19 @@ Opt-in: `LambdaService::with_event_sources( DispatcherHandle )`, which only has 
 - **Concurrency** starts at five batches ( https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-scaling.html ) and is not scaled up; `MaximumConcurrency` replaces the five. Lambda's backoff after function errors is not modelled.
 - **Not validated**, though AWS does: `BatchSize` over 10 without a window, a function timeout above the queue's visibility timeout, a second mapping of the same queue and function.
 - `FunctionArn` of a mapping keeps the version or alias it was created with, which must exist. `BatchSize` defaults to 10 for SQS and 100 for other sources ( https://docs.aws.amazon.com/lambda/latest/api/API_CreateEventSourceMapping.html ).
-- **Node.js and settled promises.** A handler whose promise never settles on an idle event loop makes the Node.js runtime answer `null` (HTTP 200, no function error), as on AWS. Only a busy event loop reaches `Sandbox.Timedout`.
-- **File systems.** The VM's root is a directory of mount points in the cache ( `vm-root/` ), read-only; the agent is an in-memory overlay file of it ( `krun_fs_add_overlay_file` ) and libkrun's workload. The cache directory and the image directory override are extra virtio-fs devices, mounted read-only by the agent at `/mnt/<tag>`. An environment's root is an overlay of its base image ( the lower layer, shared ) and a private tmpfs upper layer, made read-only by `libcontainer` once its mounts are in place; the raw images lack `/var/task`, and the upper layer is where the mount points get created. The package, unpacked once per code hash, is a read-only bind mount at `/var/task`; `/tmp` is a tmpfs of 512 MB.
-- **Containers and threads.** `libcontainer` starts containers with raw `clone`, which is unsafe in a multi-threaded process ( a child may inherit a held allocator lock ). The agent has threads ( relays, output, waiters ), so it creates each container from a fresh copy of itself ( `agent __create <id> <bundle>` ) and collects the container's exit status as `PR_SET_CHILD_SUBREAPER`.
-- **Transport.** A control connection over vsock carries JSON lines ( `crates/winterbaume-lambda-vm/src/guest.rs`, compiled into the agent by path ): start, kill, started, output ( base64 ), exited. Without the host's network each environment has its own network namespace with loopback up, and the agent listens there on `127.0.0.1:9001` ( the Runtime API, as on AWS ) and `127.0.0.1:4566` ( the AWS endpoint ), relaying over vsock. Runtime API connections start with the environment's id, so one host socket per VM serves every environment; libkrun connects the vsock ports to Unix sockets in a per-VM `0700` directory.
-- **Guest network.** Off by default: the vsock device is created without TSI ( `krun_disable_implicit_vsock` + `krun_add_vsock(ctx, 0)` ). `with_network(true)` adds `KRUN_TSI_HIJACK_INET`. TSI ignores network namespaces: a guest `listen` on `127.0.0.1:P` becomes a listener of the libkrun process on the host's `127.0.0.1:P` ( even with an empty port map ), shared by every guest listener on that port and every VM, so connections land on any of them. With the network on, the agent therefore listens on nothing; the executor serves each environment's Runtime API and the VM's AWS endpoint on free ports of the host's loopback, which `AWS_LAMBDA_RUNTIME_API` and `AWS_ENDPOINT_URL` name.
-- **AWS endpoint.** It uses a `winterbaume_core::RequestDispatcher`: `MockAws::dispatcher()` in library mode, the server's router in server mode. The bridge rebuilds the AWS endpoint host from the SigV4 credential scope, so services see the right region. The bundled JS SDK v3 and boto3 use path-style S3 requests for the IP endpoint without any setting.
-- **Output.** A container's stdout and stderr share one pipe ( the agent's `__create` duplicates its own stdout for both ), so they interleave in write order. The agent relays it as base64 `output` messages; the executor buffers it per environment, and each invocation takes what accumulated, after a 50 ms grace for late writes, so the first invocation also gets the cold start's initialisation output. `frame_log` adds `START` / `END` / `REPORT` and keeps the last 4 KB for `X-Amz-Log-Result`; the whole framed log goes to the debug log, the only place `Event` invocations' output appears. On AWS the same output goes to the function's log group, one stream per environment; winterbaume sets `AWS_LAMBDA_LOG_GROUP_NAME` but writes no log events ( TODO `lambda-function-logs-to-cloudwatch` ).
-- **Environment.** It is the OCI process environment of the container, sent over the control connection; nothing travels on the kernel command line, which is limited to about 2 KB, but the agent's share tags.
-- **Limits.** A cgroup limits memory to `MemorySize` and CPU time to one CPU per 1769 MB ( at least one ). `/proc/meminfo` and the CPU count show the VM's; Node.js, the JVM and .NET size themselves from the cgroup.
-- **Architecture.** Functions whose `Architectures` differs from the host's get `architecture-unsupported`, unless the `lambda-run-on-host-architecture` relaxation is enabled.
+
+### Function URLs
+
+Code: `crates/winterbaume-lambda/src/function_url.rs`. Sources: https://docs.aws.amazon.com/lambda/latest/dg/urls-invocation.html, https://docs.aws.amazon.com/lambda/latest/dg/urls-auth.html and https://docs.aws.amazon.com/lambda/latest/dg/urls-configuration.html.
+
+- **Routing.** `winterbaume_core::auth::extract_function_url` recognises `<url-id>.lambda-url.<region>.on.aws` and `<url-id>.lambda-url.<region>.localhost`. `MockAwsClient` and the server's router ask it before anything else, because such a request may be unsigned ( which otherwise means S3 ) and its query may contain another endpoint's URL. The region comes from the host, the account is the default one.
+- **Access.** `AWS_IAM` needs a signed request; the signature and the caller's policies are not checked, and `authorizer.iam` holds placeholders for all but the access key. `NONE` needs a resource policy that lets `*` call both `lambda:InvokeFunctionUrl` and `lambda:InvokeFunction`, as AWS documents. Otherwise the answer is 403, and the log names the missing action. `AddPermission` ignores `Qualifier`, so an alias shares its function's policy.
+- **Event** is payload format 2.0. A body is text for `text/*`, JSON, XML and JavaScript types without `Content-Encoding`, else base64. Absent `body`, `cookies` and `queryStringParameters` are left out.
+- **Response.** With `statusCode` it is mapped, else the whole result is a 200 JSON body. A function error or an unusable response is a 502 `Internal Server Error`; reserved concurrency of 0 is a 429.
+- **Not run** ( execution off, unsupported function, `RESPONSE_STREAM` ): 501 with the stub headers. `Invoke` answers such calls with a 200 stub, but a caller of a URL would take that for the function's own response.
+- **CORS.** A preflight request is answered without running the function or checking access. On other responses the configured headers are added to the function's own.
+- **Aliases.** A configuration is keyed by `name` or `name:alias`. The alias must exist; a version cannot have a URL.
+- **Not settled by those pages**, so chosen here: the exact content type list for text bodies, the bodies of the 404 and 429 answers, `*` turned into the request's origin with `AllowCredentials`, and the preflight's handling before the access check.
 
 ## Resource Model
 
@@ -331,7 +345,7 @@ Coverage is counted per operation, `Operation Detail Matrix` lists required inpu
 
 Generated by `.agents/bin/audit-wire-members.py lambda --dossier`. Rows are unclassified candidates, not confirmed defects: each one is resolved as honoured, rejected with the AWS error, ignored because AWS ignores it, or filed in `TODO.md` ( QUALITY_GATE.md §5.3 and §5.4 ). Regenerate after changing handlers.
 
-- Unread request members: 123 in 48 operations.
+- Unread request members: 118 in 44 operations.
 - Operations whose generated request deserialiser is never called: 1.
 - Never-populated response members: 67 in 32 structures ( run the script for the list ).
 - Response structures populated unevenly across literals: 12.
@@ -343,10 +357,8 @@ Generated by `.agents/bin/audit-wire-members.py lambda --dossier`. Rows are uncl
 - `create_capacity_provider` ( 5 of 7 ): `capacity_provider_scaling_config`, `instance_requirements`, `kms_key_arn`, `permissions_config`, `vpc_config`
 - `create_event_source_mapping` ( 9 of 28 ): `amazon_managed_kafka_event_source_config`, `destination_config`, `document_d_b_event_source_config`, `filter_criteria`, `metrics_config`, `provisioned_poller_config`, `self_managed_event_source`, `self_managed_kafka_event_source_config`, `source_access_configurations`
 - `create_function` ( 4 of 28 ): `capacity_provider_config`, `durable_config`, `publish_to`, `tenancy_config`
-- `create_function_url_config` ( 1 of 5 ): `qualifier`
 - `delete_function` ( 1 of 2 ): `qualifier`
 - `delete_function_event_invoke_config` ( 1 of 2 ): `qualifier`
-- `delete_function_url_config` ( 1 of 2 ): `qualifier`
 - `get_account_settings` ( 2 of 2 ) ( input discarded ): `account_limit`, `account_usage`
 - `get_durable_execution_history` ( 4 of 5 ): `include_execution_data`, `marker`, `max_items`, `reverse_order`
 - `get_durable_execution_state` ( 3 of 4 ): `checkpoint_token`, `marker`, `max_items`
@@ -354,7 +366,6 @@ Generated by `.agents/bin/audit-wire-members.py lambda --dossier`. Rows are uncl
 - `get_function_configuration` ( 1 of 2 ): `qualifier`
 - `get_function_event_invoke_config` ( 1 of 2 ): `qualifier`
 - `get_function_scaling_config` ( 1 of 2 ): `qualifier`
-- `get_function_url_config` ( 1 of 2 ): `qualifier`
 - `get_policy` ( 1 of 2 ): `qualifier`
 - `get_runtime_management_config` ( 1 of 2 ): `qualifier`
 - `invoke` ( 6 of 8 ): `client_context`, `durable_execution_name`, `invocation_type`, `log_type`, `payload`, `tenant_id`
@@ -366,7 +377,7 @@ Generated by `.agents/bin/audit-wire-members.py lambda --dossier`. Rows are uncl
 - `list_durable_executions_by_function` ( 8 of 9 ): `durable_execution_name`, `marker`, `max_items`, `qualifier`, `reverse_order`, `started_after`, `started_before`, `statuses`
 - `list_event_source_mappings` ( 2 of 4 ): `marker`, `max_items`
 - `list_function_event_invoke_configs` ( 2 of 3 ): `marker`, `max_items`
-- `list_function_url_configs` ( 3 of 3 ) ( input discarded ): `function_name`, `marker`, `max_items`
+- `list_function_url_configs` ( 2 of 3 ): `marker`, `max_items`
 - `list_function_versions_by_capacity_provider` ( 3 of 3 ) ( input discarded ): `capacity_provider_name`, `marker`, `max_items`
 - `list_functions_by_code_signing_config` ( 2 of 3 ): `marker`, `max_items`
 - `list_layer_versions` ( 4 of 5 ): `compatible_architecture`, `compatible_runtime`, `marker`, `max_items`
@@ -385,7 +396,6 @@ Generated by `.agents/bin/audit-wire-members.py lambda --dossier`. Rows are uncl
 - `update_function_code` ( 8 of 12 ): `dry_run`, `publish`, `publish_to`, `s3_bucket`, `s3_key`, `s3_object_version`, `source_k_m_s_key_arn`, `zip_file`
 - `update_function_configuration` ( 2 of 21 ): `capacity_provider_config`, `durable_config`
 - `update_function_event_invoke_config` ( 1 of 5 ): `qualifier`
-- `update_function_url_config` ( 1 of 5 ): `qualifier`
 
 #### Operations not using the generated request deserialiser
 

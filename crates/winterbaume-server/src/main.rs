@@ -292,6 +292,15 @@ impl Router {
     }
 
     fn find_service(&self, uri: &str, headers: &http::HeaderMap) -> Option<Arc<dyn MockService>> {
+        // Function URLs go by their host alone ( issue #102 )
+        if winterbaume_core::auth::extract_function_url(uri).is_some() {
+            return self
+                .routes
+                .iter()
+                .find(|r| r.service.service_name() == "lambda")
+                .map(|r| Arc::clone(&r.service));
+        }
+
         // Try URL pattern matching first
         for route in &self.routes {
             if route.pattern.is_match(uri) {
@@ -354,7 +363,7 @@ async fn handle_request(
     // Copy headers
     let mut headers = http::HeaderMap::new();
     for (name, value) in req.headers() {
-        headers.insert(name.clone(), value.clone());
+        headers.append(name.clone(), value.clone());
     }
     // Services see an `https://` URI whatever the real transport was, because
     // the routing patterns are written against AWS endpoint URLs. The
@@ -5684,6 +5693,23 @@ mod tests {
                 .unwrap(),
         );
         assert_eq!(name("https://127.0.0.1:4566/", &headers), None);
+    }
+
+    /// Issue #102: function URLs are for Lambda, whatever else is in them.
+    #[test]
+    fn function_urls_are_routed_to_lambda() {
+        let router = Router::new(vec![
+            Arc::new(winterbaume_s3::S3Service::new()) as Arc<dyn MockService>,
+            Arc::new(winterbaume_lambda::LambdaService::new()) as Arc<dyn MockService>,
+        ]);
+        for uri in [
+            "https://abc.lambda-url.eu-west-1.on.aws/",
+            "https://abc.lambda-url.eu-west-1.localhost:4566/x",
+            "https://abc.lambda-url.eu-west-1.on.aws/?u=https://s3.us-east-1.amazonaws.com/",
+        ] {
+            let service = router.find_service(uri, &http::HeaderMap::new()).unwrap();
+            assert_eq!(service.service_name(), "lambda", "{uri}");
+        }
     }
 
     #[test]
