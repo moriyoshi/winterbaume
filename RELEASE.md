@@ -335,5 +335,5 @@ Both need upstream movement before they can come back. Until then, a release car
 - [ ] Publish: re-run the same harness command with `--execute --no-confirm` ( add `--sign` for the `batch` path, which creates commits and tags of its own ).
 - [ ] Tag the merge commit and push the tags: `./.agents/bin/cargo.sh run -p release-harness -- tag` to preview, then `--execute`. Tags are signed by default; the `winterbaume-server-vX.Y.Z` tag in that push triggers the binary release.
 - [ ] Verify GitHub Release artefacts, checksums, bundled `LICENSE`, bundled `README.md`, and platform archive contents.
-- [ ] Verify docs deploy after release.
+- [ ] Verify docs deploy after release: look for text new in this release on `https://winterbau.me/`. A successful `Deploy Docs` run alone does not show that the live site changed.
 - [ ] Publish the public announcement with exact version, supported surfaces, known limitations, contribution policy, and security contact.
