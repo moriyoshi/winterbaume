@@ -1635,6 +1635,8 @@ _DOCS_SERVICE_SKIP: frozenset[str] = frozenset([
     "winterbaume-wafv2-wcu-calculator",
     "winterbaume-wafv2-webacl-rule-parser",
     "winterbaume-ec2-generated",
+    "winterbaume-lambda-vm",
+    "winterbaume-lambda-vm-agent",
 ])
 
 

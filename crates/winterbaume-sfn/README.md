@@ -123,3 +123,23 @@ async fn main() {
 </details>
 
 <!-- END AUTO -->
+
+## Running executions
+
+By default an execution is recorded and stays `RUNNING`. To run state machines, opt in and connect the services that their Tasks call:
+
+```rust
+use winterbaume_core::{DispatcherHandle, MockAws};
+use winterbaume_lambda::LambdaService;
+use winterbaume_sfn::SfnService;
+
+// `executor` runs functions' code: an `Arc<dyn LambdaExecutor>`.
+let services = DispatcherHandle::new();
+let mock = MockAws::builder()
+    .with_service(LambdaService::new().with_code_execution(executor))
+    .with_service(SfnService::new().with_execution(services.clone()))
+    .build();
+services.connect(mock.dispatcher());
+```
+
+In server mode, pass `--sfn-execute`. See [Server mode](https://winterbau.me/guide/server-mode) for what runs and what does not.

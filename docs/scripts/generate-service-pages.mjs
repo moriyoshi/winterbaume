@@ -2,6 +2,8 @@
 /**
  * Copies crates/winterbaume-{slug}/README.md to docs/services/{slug}.md,
  * removing crate-only prose that does not belong in the public service docs.
+ * The pages are overwritten: put hand-written text into the crate's README,
+ * after its `<!-- END AUTO -->` marker, which `update_readme.py` leaves alone.
  * Run with: node scripts/generate-service-pages.mjs
  */
 import fs from 'fs'
@@ -32,6 +34,8 @@ const SKIP = new Set([
   'winterbaume-wafv2-wcu-calculator',
   'winterbaume-wafv2-webacl-rule-parser',
   'winterbaume-ec2-generated',
+  'winterbaume-lambda-vm',
+  'winterbaume-lambda-vm-agent',
 ])
 
 fs.mkdirSync(servicesDir, { recursive: true })
