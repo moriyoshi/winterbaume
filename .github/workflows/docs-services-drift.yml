@@ -1,0 +1,38 @@
+name: Detect drift between the service pages and the crate READMEs
+
+on:
+  pull_request:
+    paths:
+      - 'crates/*/README.md'
+      - 'docs/services/**'
+      - 'docs/scripts/generate-service-pages.mjs'
+      - '.github/workflows/docs-services-drift.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'crates/*/README.md'
+      - 'docs/services/**'
+      - 'docs/scripts/generate-service-pages.mjs'
+      - '.github/workflows/docs-services-drift.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Compare service pages to crate READMEs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6
+      - name: Regenerate the pages and look for differences
+        run: |
+          set -euo pipefail
+          node docs/scripts/generate-service-pages.mjs > /dev/null
+          if [ -n "$(git status --porcelain -- docs/services)" ]; then
+            git status --short -- docs/services
+            git diff -- docs/services
+            echo "::error::docs/services/ is generated from crates/*/README.md. Put hand-written text into the README, after its END AUTO marker, then run: node docs/scripts/generate-service-pages.mjs"
+            exit 1
+          fi
+          echo "service pages match the crate READMEs."
